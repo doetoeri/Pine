@@ -1,0 +1,11 @@
+private/
+.venv/
+tests/
+*.db*
+*.key
+.env*
+*.log
+*.md
+*.cmd
+*.pdf
+__pycache__/

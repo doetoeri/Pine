@@ -1,0 +1,13 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "{app.py,storage.py,domain.py,questions.json,public/index.html}"
+    }
+  },
+  "rewrites": [
+    { "source": "/assets/:file*", "destination": "/:file*" },
+    { "source": "/(.*)", "destination": "/api/index" }
+  ]
+}
