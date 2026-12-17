@@ -60,6 +60,7 @@ const types = {
   ".html": "text/html",
   ".js": "text/javascript",
   ".woff2": "font/woff2",
+  ".webp": "image/webp",
   ".svg": "image/svg+xml",
 };
 createServer(async (req, res) => {
@@ -103,6 +104,7 @@ createServer(async (req, res) => {
       !/^\/palban\/(?:[a-z]+\.(?:css|js)|(?:admin|team|board)\/|)$/.test(
         path,
       ) &&
+      !/^\/palban\/media\/[a-z]+\.(?:woff2|webp)$/.test(path) &&
       ![
         "/next/assets/pincon-icon.svg",
         "/integrations/palban/public/fonts/black-han-sans.woff2",

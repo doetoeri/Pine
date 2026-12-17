@@ -207,6 +207,10 @@ export function board(s) {
     scores: g.scores,
     submitted: s.teams.map((_, i) => !!currentSheet(s, i)),
   };
+  if (s.cue) {
+    view.cue = s.cue;
+    return view;
+  }
   if (s.stage === "reveal")
     Object.assign(view, {
       index: g.index,
@@ -290,7 +294,12 @@ function reveal(d, b) {
   }
   remember(s);
   for (const winner of winners) g.scores[winner] += points;
-  g.shown.push({ ...row, winners, points });
+  g.shown.push({
+    ...row,
+    winners,
+    points,
+    ballots: Object.keys(d.ballots).length,
+  });
 }
 function manage(d, b, roster) {
   const s = d.setup,
@@ -298,7 +307,15 @@ function manage(d, b, roster) {
   check(b.rev === s.rev, "다른 창에서 변경했습니다. 새로고침하세요.", 409);
   const at = (...stages) =>
     check(stages.includes(s.stage), "현재 단계에서는 실행할 수 없습니다.", 409);
+  // A broadcast insert never advances the round or changes scoring history.
+  if (["collect", "lock", "reveal", "next", "undo", "slide"].includes(b.action))
+    s.cue = null;
   switch (b.action) {
+    case "cue":
+      check([null, "title", "standings", "round"].includes(b.kind));
+      s.slide = null;
+      s.cue = b.kind ? { kind: b.kind, id: randomUUID() } : null;
+      break;
     case "teams":
       at("ready", "survey", "review", "break");
       configure(s, b, roster);

@@ -19,7 +19,7 @@ connect(async (uid) => {
   const draft = read(key);
   function receipt() {
     store(key, null);
-    root.innerHTML = `<section class="paper intro"><div class="stamp">접수</div>${title("고촌고등학교 1학년 8반", "접수 완료", "응답을 저장했습니다. 팔반의 선택에서 만나요!")}</section>`;
+    root.innerHTML = `<section class="paper intro"><div class="stamp">✓</div>${title("고촌고등학교 1학년 8반", "접수 완료", "응답을 저장했습니다. 팔반의 선택에서 만나요!")}</section>`;
   }
   if (s.saved) return receipt();
   const qs = s.questions;
@@ -35,7 +35,7 @@ connect(async (uid) => {
   function save() {
     return store(key, { values, id, step, expires: Date.now() + 86400000 });
   }
-  root.innerHTML = `<article class="paper intro"><div class="seal">팔반<br>본부</div>
+  root.innerHTML = `<article class="paper intro">
   ${title("고촌고등학교 1학년 8반", "학급조사", "우리 반이 가장 많이 고른 답은 뭘까요?")}
   <div class="ticket"><span>총 <b>${qs.length}</b>문항</span><span>계정당 <b>1</b>회</span><span>약 <b>3</b>분</span></div>
   <p>답변은 학급 퀴즈쇼에 사용됩니다. 이름이나 친구를 알아볼 수 있는 내용은 적지 마세요.</p>

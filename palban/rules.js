@@ -15,12 +15,12 @@ export function ruleCard({
   const ranks = tie === "dense" ? "1위 · 1위 · 2위" : "1위 · 1위 · 3위";
   const description =
     slide === 0
-      ? "우리 반 친구들이 가장 많이 고른 답을 맞혀라!"
+      ? "매 라운드, 팀 대표 한 명이 네 문제의 답을 모아 제출하세요."
       : voteMode
-        ? "팀마다 답을 하나씩 말하세요."
+        ? "문제마다 답을 하나씩 고르세요."
         : rule.limit === 1
-          ? "팀마다 답을 하나씩 말하세요."
-          : `팀마다 서로 다른 답을 ${rule.limit}개씩 말하세요.`;
+          ? "문제마다 답을 하나씩 고르세요."
+          : `문제마다 서로 다른 답을 ${rule.limit}개씩 고르세요.`;
   const boxes = (items) =>
     `<div class="rule-boxes">${items
       .map(

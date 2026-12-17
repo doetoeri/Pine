@@ -19,7 +19,7 @@ const links = {
   admin: "관리자",
 };
 $("#header").innerHTML =
-  `<a href="/" class="brand"><span>8</span> PinCon</a><nav>${Object.entries(
+  `<a href="/" class="brand"><span></span>PinCon</a><nav>${Object.entries(
     links,
   )
     .map(

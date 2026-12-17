@@ -95,7 +95,9 @@ function progress(s) {
       status +
       `<progress max="33" value="${s.used}"></progress>` +
       button("close", "조사 마감", true) +
-      (globalThis.PALBAN_DEMO ? "" : '<a href="/palban/qr.png" download="학급조사.png">조사 QR 저장</a>')
+      (globalThis.PALBAN_DEMO
+        ? ""
+        : '<a href="/palban/qr.png" download="학급조사.png">조사 QR 저장</a>')
     );
   if (stage === "review")
     return (
@@ -135,7 +137,21 @@ function slides(s) {
   const n = s.slide;
   const control = (i, label) =>
     button("slide", label, false, `data-slide="${i}"`);
-  if (n === null) return control(0, "게임 규칙 설명");
+  const inserts = {
+    title: "타이틀",
+    round: `${s.game.round}라운드`,
+    standings: "순위 공개",
+  };
+  const insert = (kind, label) =>
+    button("cue", label, false, `data-kind="${kind}"`);
+  if (s.cue)
+    return `<div class="onair"><span>전자칠판 송출 중</span><b>${inserts[s.cue.kind]}</b></div><div class="row">${insert(s.cue.kind, "다시 재생")}${insert("off", "진행 화면 복귀")}</div>`;
+  if (n === null)
+    return `<div class="production">${control(0, "게임 규칙 설명")}${Object.entries(
+      inserts,
+    )
+      .map(([id, label]) => insert(id, label))
+      .join("")}</div>`;
   const rules = {
     slide: n,
     scale: s.scale,
@@ -150,7 +166,7 @@ function slides(s) {
 function draw(s) {
   state = s;
   root.innerHTML = `<div class="line"><h1>진행석</h1><a href="/palban/board/" target="_blank" rel="noopener">전자칠판 ↗</a></div>
- <section class="paper console">${slides(s)}${s.slide === null ? progress(s) : ""}${button("admin", "새로고침")}</section>
+ <section class="paper console">${slides(s)}${s.slide === null && !s.cue ? progress(s) : ""}${button("admin", "새로고침")}</section>
  ${s.stage === "review" ? review(s) : ""}${setup(s)}
  ${detail("진행 상태 백업", `<p>현재 설정과 진행 상태를 서버에 한 번 저장합니다. 백업 뒤 새 답안이 들어오면 복구가 제한됩니다.</p>${button("checkpoint", "현재 상태 저장")}${s.checkpoint ? `<p>${esc(new Date(s.checkpoint).toLocaleString("ko-KR"))}</p>${button("restore", "저장 시점으로 복구")}` : ""}`)}
  ${detail("조사 집계", button("csv", "CSV 저장") + s.rows.map((r, i) => `<h3>${i + 1}. ${esc(s.questions[i].prompt)}</h3>${r.ranked.map((v) => `<p>${v.rank}위　${esc(v.name)} · ${v.n}표</p>`).join("")}`).join(""))}`;
@@ -209,6 +225,7 @@ root.onclick = (e) => {
     !confirm("기존 백업을 현재 상태로 바꿀까요?")
   )
     return;
+  if (a === "cue") p.kind = el.dataset.kind === "off" ? null : el.dataset.kind;
   if (a === "slide")
     p.slide = el.dataset.slide === "off" ? null : +el.dataset.slide;
   if (

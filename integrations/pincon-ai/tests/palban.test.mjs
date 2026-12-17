@@ -78,6 +78,21 @@ async function play(call) {
     assert.ok(!JSON.stringify(await board()).includes("가상 비공개"));
     await admin("lock");
     await assert.rejects(answer(0, 2), { status: 409 });
+    const game = structuredClone(s.game);
+    for (const kind of ["title", "round", "standings"]) {
+      await admin("cue", { kind });
+      const cast = await board();
+      assert.equal(cast.cue.kind, kind);
+      assert.equal(cast.prompt, undefined);
+      assert.equal(cast.shown, undefined);
+      assert.equal(cast.sheets, undefined);
+    }
+    await admin("cue", { kind: null });
+    assert.deepEqual(s.game, game);
+    await assert.rejects(
+      call(roster[0], { action: "cue", kind: "title", rev: s.rev }),
+      { status: 403 },
+    );
     for (let j = 0; j < 4; j++) {
       const i = (round - 1) * 4 + j;
       const before = await board();
@@ -85,7 +100,9 @@ async function play(call) {
       assert.equal(before.index, i);
       for (const row of s.rows[i].ranked) {
         await admin("reveal");
-        assert.equal((await board()).shown.at(-1).name, row.name);
+        const shown = (await board()).shown.at(-1);
+        assert.equal(shown.name, row.name);
+        assert.equal(shown.ballots, 33);
       }
       assert.ok(!JSON.stringify(await board()).includes("가상 비공개"));
       await admin("next");
