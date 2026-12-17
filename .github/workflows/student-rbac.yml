@@ -133,7 +133,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - name: Install Firebase emulator runtime
         run: npm install --no-save firebase @firebase/rules-unit-testing firebase-tools
       - name: Verify student operations cannot bypass server APIs
