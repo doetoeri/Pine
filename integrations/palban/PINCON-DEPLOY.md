@@ -1,6 +1,6 @@
 # PinCon 주소 연결
 
-PinCon의 GitHub Pages는 `doetoeri/Pine`의 `main` 루트에서 `https://pincon.app`을 제공합니다. 추가한 `/palban/`은 행사 안내 페이지입니다. 조사와 진행은 `https://palban.pincon.app`에서 실행합니다. 관리자 주소는 `/admin`, 진행석은 `/host`, 전자칠판은 `/board`입니다. 각 경로는 행사 하위 도메인 기준입니다.
+PinCon의 GitHub Pages는 `doetoeri/Pine`의 `main` 루트에서 `https://pincon.app`을 제공합니다. 추가한 `/palban/`은 행사 안내 페이지입니다. 서버 준비 기간에는 Pine의 PC 리허설용 ZIP을 제공합니다. 행사 도메인이 연결되고 아래 공개 확인표가 통과하면 안내 페이지의 다운로드 버튼 위에 해당 도메인으로 연결되는 조사 참여 링크를 추가합니다. 조사와 진행은 `https://palban.pincon.app`에서 실행합니다. 관리자 주소는 `/admin`, 진행석은 `/host`, 전자칠판은 `/board`입니다. 각 경로는 행사 하위 도메인 기준입니다.
 
 ## 공개 전 확인
 
@@ -8,7 +8,7 @@ PinCon의 GitHub Pages는 `doetoeri/Pine`의 `main` 루트에서 `https://pincon
 2. 별도 미리보기 주소와 리허설 저장소를 사용해 관리자 로그인, 참여번호 발급, 제출과 재시도, 정답 공개, 새로고침과 백업을 확인합니다. 이 단계에서는 `EVENT_LIVE=0`을 사용합니다.
 3. 행사 프로젝트에 `palban.pincon.app`을 추가합니다. Name.com의 `pincon.app` DNS에서 **`palban` 레코드 하나**를 Vercel이 해당 프로젝트에 표시한 CNAME 값으로 추가합니다. 루트 A 레코드, 기존 DNS 레코드와 네임서버를 보존합니다. 도메인 소유권 확인이 필요한 경우 Vercel에서 지정한 확인 레코드를 추가합니다.
 4. 행사 프로젝트의 정식 환경에서 `EVENT_URL=https://palban.pincon.app`을 설정합니다. 승인된 행사 시작 전 별도 키를 사용해 `EVENT_LIVE=1`로 기동합니다. 승인 문항과 배점, 접수 건수 0을 확인하고 개설합니다. 리허설과 본행사에는 별도 서비스 계정 및 저장소를 사용합니다.
-5. 행사 HTTPS 연결과 [공개 확인표](#공개-확인표)가 통과하면 안내 페이지를 병합합니다. 조사본부에서 QR을 새로 발행하고 휴대전화 카메라로 `https://palban.pincon.app/`이 열리는지 확인합니다.
+5. 행사 HTTPS 연결과 [공개 확인표](#공개-확인표)가 통과하면 안내 페이지의 조사 참여 링크를 공개합니다. 조사본부에서 QR을 새로 발행하고 휴대전화 카메라로 `https://palban.pincon.app/`이 열리는지 확인합니다.
 
 ## 공개 확인표
 
