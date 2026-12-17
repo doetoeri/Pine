@@ -1,0 +1,171 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initial, operate } from "../lib/palban.mjs";
+import { eventStore } from "../handlers/class-ops/palban.mjs";
+import { Firestore } from "@google-cloud/firestore";
+const roster = Array.from({ length: 33 }, (_, i) => ({
+  uid: "demo" + i,
+  number: i + 1,
+  classKey: "1-8",
+  status: "ACTIVE",
+}));
+const host = { ...roster[0], operator: true };
+const valid = (qs, i = 0) =>
+  qs.map((q) =>
+    q.choices.length ? q.choices[i % q.choices.length] : "가상 비공개 응답",
+  );
+async function play(call) {
+  let s = await call(host, { action: "admin" });
+  const admin = async (action, p = {}) =>
+    (s = await call(host, { action, rev: s.rev, ...p }));
+  const board = () => call(null, { action: "board" });
+  await assert.rejects(call(roster[0], { action: "admin" }), { status: 403 });
+  await assert.rejects(
+    call({ ...host, classKey: "1-7" }, { action: "admin" }),
+    { status: 403 },
+  );
+  await assert.rejects(
+    call({ ...host, status: "DISABLED" }, { action: "survey" }),
+    { status: 403 },
+  );
+  await admin("teams", {
+    teams: s.teams.map((t, i) => ({ ...t, uid: roster[i].uid })),
+  });
+  await admin("open");
+  const submit = (p, i) =>
+    call(p, {
+      action: "submit",
+      edition: s.edition,
+      nonce: "send" + i,
+      answers: valid(s.questions, i % 3),
+    });
+  const responses = await Promise.allSettled([
+    ...roster.map(submit),
+    ...roster.slice(0, 6).map((p, i) => submit(p, i + 33)),
+  ]);
+  const failures = responses.filter((r) => r.status === "rejected");
+  assert.equal(failures.length, 6, failures[0]?.reason?.stack);
+  assert.ok(failures.every((r) => r.reason.status === 409));
+  assert.equal((await call(roster[0], { action: "survey" })).saved, true);
+  await admin("close");
+  assert.equal(s.used, 33);
+  await admin("slide", { slide: 2 });
+  assert.deepEqual(Object.keys(await board()), ["rules"]);
+  await admin("slide", { slide: null });
+  for (let round = 1; round <= 3; round++) {
+    await admin("collect");
+    const answer = (i, version = 0) =>
+      call(roster[i], {
+        action: "answer",
+        round,
+        version,
+        nonce: round + "x" + i + "x" + version,
+        answers: s.questions
+          .slice((round - 1) * 4, round * 4)
+          .map((q) =>
+            q.choices.length
+              ? q.choices.slice(0, round === 2 ? 2 : 1)
+              : round === 2
+                ? ["가상 비공개 응답", "기타"]
+                : ["가상 비공개 응답"],
+          ),
+      });
+    await assert.rejects(answer(6), { status: 403 });
+    await Promise.all(Array.from({ length: 6 }, (_, i) => answer(i)));
+    await answer(0, 1);
+    await assert.rejects(answer(0), { status: 409 });
+    assert.equal((await board()).submitted.filter(Boolean).length, 6);
+    assert.ok(!JSON.stringify(await board()).includes("가상 비공개"));
+    await admin("lock");
+    await assert.rejects(answer(0, 2), { status: 409 });
+    const game = structuredClone(s.game);
+    for (const kind of ["title", "round", "standings"]) {
+      await admin("cue", { kind });
+      const cast = await board();
+      assert.equal(cast.cue.kind, kind);
+      assert.equal(cast.prompt, undefined);
+      assert.equal(cast.shown, undefined);
+      assert.equal(cast.sheets, undefined);
+    }
+    await admin("cue", { kind: null });
+    assert.deepEqual(s.game, game);
+    await assert.rejects(
+      call(roster[0], { action: "cue", kind: "title", rev: s.rev }),
+      { status: 403 },
+    );
+    for (let j = 0; j < 4; j++) {
+      const i = (round - 1) * 4 + j;
+      const before = await board();
+      assert.equal(before.shown.length, 0);
+      assert.equal(before.index, i);
+      for (const row of s.rows[i].ranked) {
+        await admin("reveal");
+        const shown = (await board()).shown.at(-1);
+        assert.equal(shown.name, row.name);
+        assert.equal(shown.ballots, 33);
+      }
+      assert.ok(!JSON.stringify(await board()).includes("가상 비공개"));
+      await admin("next");
+    }
+  }
+  assert.equal((await board()).stage, "final");
+  assert.deepEqual(s.game.scores, Array(6).fill(150));
+  await admin("checkpoint");
+  await admin("score", { team: 0, score: 345 });
+  await admin("restore", { confirm: true });
+  assert.equal((await board()).scores[0], 150);
+  await admin("score", { team: 0, score: 300 });
+  await admin("undo");
+  assert.equal((await board()).scores[0], 150);
+}
+test("33 surveys, six representatives, 12 questions, private projection and recovery", async () => {
+  let d = initial();
+  await play(async (actor, b) => {
+    const copy = structuredClone(d);
+    const result = operate(copy, actor, b, roster);
+    d = copy;
+    return result;
+  });
+});
+test(
+  "emulator transaction contention and board",
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const db = new Firestore({ projectId: "demo-palban" });
+    try {
+      const store = eventStore(db, "test-" + Date.now());
+      await play((actor, b) => store(actor, b, roster));
+    } finally {
+      await db.terminate();
+    }
+  },
+);
+
+test("gateway authenticates before opening the event store", async () => {
+  const { default: router } = await import("../api/class-ops-router.mjs");
+  for (const method of ["OPTIONS", "POST"]) {
+    const res = {
+      headers: {},
+      setHeader(k, v) {
+        this.headers[k] = v;
+      },
+      end(data) {
+        this.data = data;
+      },
+    };
+    await router(
+      {
+        url: "/api/class-ops-router?route=palban",
+        method,
+        headers: { origin: "https://pincon.app" },
+        body: { action: "admin", as: "host" },
+      },
+      res,
+    );
+    assert.equal(res.statusCode, method === "OPTIONS" ? 204 : 401);
+    assert.equal(
+      res.headers["access-control-allow-origin"],
+      "https://pincon.app",
+    );
+  }
+});
