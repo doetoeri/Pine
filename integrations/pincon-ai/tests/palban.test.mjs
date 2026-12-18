@@ -169,3 +169,57 @@ test("gateway authenticates before opening the event store", async () => {
     );
   }
 });
+
+test(
+  "production rehearsal reset clears submissions once and unlocks editing",
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const db = new Firestore({ projectId: "demo-palban" });
+    try {
+      const key = "reset-test-" + Date.now();
+      const oldStore = eventStore(db, key);
+      await play((actor, body) => oldStore(actor, body, roster));
+      const old = await oldStore(host, { action: "admin" }, roster);
+      const newStore = eventStore(db, key, { reset: true });
+      const otherInstance = eventStore(db, key, { reset: true });
+      const [view, reset] = await Promise.all([
+        newStore(null, { action: "board" }),
+        otherInstance(host, { action: "admin" }, roster),
+      ]);
+      assert.equal(view.stage, "ready");
+      assert.deepEqual(view.scores, Array(6).fill(0));
+      assert.equal(reset.used, 0);
+      assert.equal(reset.checkpoint, null);
+      assert.deepEqual(reset.sheets, {});
+      assert.deepEqual(reset.questions, old.questions);
+      assert.deepEqual(reset.teams, old.teams);
+      assert.notEqual(reset.edition, old.edition);
+      assert.equal(
+        (await newStore(roster[0], { action: "survey" })).saved,
+        false,
+      );
+      const edited = await newStore(
+        host,
+        {
+          action: "questions",
+          rev: reset.rev,
+          questions: reset.questions,
+        },
+        roster,
+      );
+      await newStore(host, { action: "open", rev: edited.rev }, roster);
+      await newStore(roster[0], {
+        action: "submit",
+        edition: edited.edition,
+        nonce: "new-response",
+        answers: valid(edited.questions),
+      });
+      const freshInstance = eventStore(db, key, { reset: true });
+      const current = await freshInstance(host, { action: "admin" }, roster);
+      assert.equal(current.used, 1);
+      assert.equal(current.stage, "survey");
+    } finally {
+      await db.terminate();
+    }
+  },
+);
