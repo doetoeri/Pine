@@ -159,6 +159,11 @@ export function teamView(s, actor) {
 function submitTeam(s, actor, body) {
   const index = s.teams.findIndex((t) => t.uid === actor.uid);
   check(index >= 0, "팀 대표만 제출할 수 있습니다.", 403);
+  check(
+    body.edition === s.edition,
+    "조사가 변경되었습니다. 팀 대표 화면을 새로고침하세요.",
+    409,
+  );
   const round = s.game.round;
   check(body.round === round, "라운드가 변경되었습니다.", 409);
   const before = currentSheet(s, index);
@@ -346,6 +351,12 @@ function manage(d, b, roster) {
       });
       s.edition = randomUUID();
       break;
+    case "defaultQuestions":
+      at("ready");
+      check(b.confirm === true, "기본 문항 복원을 확인하세요.");
+      s.questions = clone(questions);
+      s.edition = randomUUID();
+      break;
     case "open":
       at("ready", "review");
       s.stage = "survey";
@@ -454,7 +465,27 @@ export function operate(d, actor, b, roster = []) {
   if (b.action === "team") return teamView(s, actor);
   if (b.action === "answer") return submitTeam(s, actor, b);
   check(actor.operator, "운영자만 사용할 수 있습니다.", 403);
-  if (b.action === "checkpoint") {
+  if (b.action === "resetSurvey") {
+    check(s.rev === b.rev, "새로고침 후 다시 시도하세요.", 409);
+    check(b.confirm === "초기화", "확인란에 초기화라고 입력하세요.");
+    const fresh = initial();
+    const { edition, stage, slide, review, sheets, game, history } =
+      fresh.setup;
+    Object.assign(s, {
+      edition,
+      stage,
+      slide,
+      cue: null,
+      review,
+      sheets,
+      game,
+      history,
+    });
+    s.rev++;
+    d.ballots = fresh.ballots;
+    d.receipts = fresh.receipts;
+    delete d.checkpoint;
+  } else if (b.action === "checkpoint") {
     check(s.rev === b.rev, "새로고침 후 다시 시도하세요.", 409);
     d.checkpoint = {
       setup: clone(s),
