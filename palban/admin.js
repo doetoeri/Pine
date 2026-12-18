@@ -89,7 +89,12 @@ function progress(s) {
   const { stage, game: g, teams } = s;
   const count = teams.filter((_, i) => s.sheets[g.round]?.[i]).length;
   const status = `<div class="line"><b>${stages[stage]}</b><span>조사 ${s.used} / 33명</span></div>`;
-  if (stage === "ready") return status + button("open", "학급조사 열기", true);
+  if (stage === "ready")
+    return (
+      status +
+      button("editQuestions", "조사 문항 설정", true) +
+      button("open", "학급조사 열기")
+    );
   if (stage === "survey")
     return (
       status +
@@ -168,6 +173,7 @@ function draw(s) {
   root.innerHTML = `<div class="line"><h1>진행석</h1><a href="/palban/board/" target="_blank" rel="noopener">전자칠판 ↗</a></div>
  <section class="paper console">${slides(s)}${s.slide === null && !s.cue ? progress(s) : ""}${button("admin", "새로고침")}</section>
  ${s.stage === "review" ? review(s) : ""}${setup(s)}
+ ${detail("초기화", `<p>응답, 제출 기록, 점수와 진행 백업을 삭제하고 조사 준비 상태로 돌아갑니다. 저장된 문항, 팀 대표, 배점은 유지됩니다.</p>${button("resetSurvey", "조사 기록 초기화")}${s.stage === "ready" ? `<p>저장된 질문과 보기를 처음 제공된 후보 문항으로 바꿉니다.</p>${button("defaultQuestions", "기본 후보 문항으로 되돌리기")}` : ""}`)}
  ${detail("진행 상태 백업", `<p>현재 설정과 진행 상태를 서버에 한 번 저장합니다. 백업 뒤 새 답안이 들어오면 복구가 제한됩니다.</p>${button("checkpoint", "현재 상태 저장")}${s.checkpoint ? `<p>${esc(new Date(s.checkpoint).toLocaleString("ko-KR"))}</p>${button("restore", "저장 시점으로 복구")}` : ""}`)}
  ${detail("조사 집계", button("csv", "CSV 저장") + s.rows.map((r, i) => `<h3>${i + 1}. ${esc(s.questions[i].prompt)}</h3>${r.ranked.map((v) => `<p>${v.rank}위　${esc(v.name)} · ${v.n}표</p>`).join("")}`).join(""))}`;
 }
@@ -201,7 +207,15 @@ function send(el, action, params = {}) {
     busy = true;
     try {
       draw(await api(action, { rev: state.rev, ...params }));
-      notify(action === "admin" ? "새로고침 완료" : "저장했습니다.");
+      if (["resetSurvey", "defaultQuestions", "questions"].includes(action))
+        $("#questions").closest("details").open = true;
+      notify(
+        action === "resetSurvey"
+          ? "기록을 초기화했습니다. 문항을 설정할 수 있습니다."
+          : action === "admin"
+            ? "새로고침 완료"
+            : "저장했습니다.",
+      );
     } finally {
       busy = false;
     }
@@ -215,6 +229,26 @@ root.onclick = (e) => {
     g = s.game,
     p = {};
   if (a === "csv") return csv();
+  if (a === "editQuestions") {
+    const editor = $("#questions");
+    editor.closest("details").open = true;
+    editor.elements.q0.focus();
+    return;
+  }
+  if (a === "resetSurvey") {
+    const confirmation = prompt(
+      "이 조사의 응답과 퀴즈 진행 기록을 모두 삭제합니다. 삭제하려면 ‘초기화’를 입력하세요.",
+    );
+    if (confirmation === null) return;
+    p.confirm = confirmation.trim();
+    if (p.confirm !== "초기화")
+      return notify("초기화라고 입력해야 삭제됩니다.");
+  }
+  if (a === "defaultQuestions") {
+    if (!confirm("저장한 문항과 보기를 처음 제공된 후보 문항으로 바꿀까요?"))
+      return;
+    p.confirm = true;
+  }
   if (a === "restore") {
     if (!confirm("현재 진행 상황을 저장 시점으로 되돌릴까요?")) return;
     p.confirm = true;

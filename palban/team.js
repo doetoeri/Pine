@@ -50,6 +50,7 @@ connect(async (uid) => {
         pending = true;
         try {
           const saved = await api("answer", {
+            edition: s.edition,
             round: s.round,
             answers: collect(),
             nonce: id,

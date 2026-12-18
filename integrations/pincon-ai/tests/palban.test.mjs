@@ -57,6 +57,7 @@ async function play(call) {
     const answer = (i, version = 0) =>
       call(roster[i], {
         action: "answer",
+        edition: s.edition,
         round,
         version,
         nonce: round + "x" + i + "x" + version,
@@ -171,7 +172,7 @@ test("gateway authenticates before opening the event store", async () => {
 });
 
 test(
-  "production rehearsal reset clears submissions once and unlocks editing",
+  "authorized reset deletes records, preserves question settings and unlocks editing",
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const db = new Firestore({ projectId: "demo-palban" });
@@ -180,12 +181,36 @@ test(
       const oldStore = eventStore(db, key);
       await play((actor, body) => oldStore(actor, body, roster));
       const old = await oldStore(host, { action: "admin" }, roster);
-      const newStore = eventStore(db, key, { reset: true });
-      const otherInstance = eventStore(db, key, { reset: true });
-      const [view, reset] = await Promise.all([
-        newStore(null, { action: "board" }),
-        otherInstance(host, { action: "admin" }, roster),
-      ]);
+      const request = {
+        action: "resetSurvey",
+        rev: old.rev,
+        confirm: "초기화",
+      };
+      await assert.rejects(oldStore(roster[0], request, roster), {
+        status: 403,
+      });
+      await assert.rejects(
+        oldStore(host, { ...request, confirm: "다른 말" }, roster),
+        { status: 400 },
+      );
+      const newStore = eventStore(db, key);
+      const reset = await newStore(host, request, roster);
+      await assert.rejects(oldStore(host, request, roster), { status: 409 });
+      const view = await oldStore(null, { action: "board" });
+      const parts = db
+        .collection("palbanEvents2026")
+        .doc(key)
+        .collection("parts");
+      const [checkpoint, ballots, receipts] = await parts
+        .get()
+        .then((snapshots) =>
+          ["checkpoint", "ballots", "receipts"].map((id) =>
+            snapshots.docs.find((doc) => doc.id === id),
+          ),
+        );
+      assert.equal(checkpoint, undefined);
+      assert.deepEqual(JSON.parse(ballots.get("json")), {});
+      assert.deepEqual(JSON.parse(receipts.get("json")), {});
       assert.equal(view.stage, "ready");
       assert.deepEqual(view.scores, Array(6).fill(0));
       assert.equal(reset.used, 0);
@@ -203,21 +228,48 @@ test(
         {
           action: "questions",
           rev: reset.rev,
-          questions: reset.questions,
+          questions: reset.questions.map((q, i) =>
+            i === 0 ? { ...q, prompt: "우리 반 새 문항" } : q,
+          ),
         },
         roster,
       );
-      await newStore(host, { action: "open", rev: edited.rev }, roster);
+      assert.equal(edited.questions[0].prompt, "우리 반 새 문항");
+      const defaults = await newStore(
+        host,
+        {
+          action: "defaultQuestions",
+          rev: edited.rev,
+          confirm: true,
+        },
+        roster,
+      );
+      assert.deepEqual(defaults.questions, initial().setup.questions);
+      await newStore(host, { action: "open", rev: defaults.rev }, roster);
       await newStore(roster[0], {
         action: "submit",
-        edition: edited.edition,
+        edition: defaults.edition,
         nonce: "new-response",
         answers: valid(edited.questions),
       });
-      const freshInstance = eventStore(db, key, { reset: true });
+      const freshInstance = eventStore(db, key);
       const current = await freshInstance(host, { action: "admin" }, roster);
       assert.equal(current.used, 1);
       assert.equal(current.stage, "survey");
+      await newStore(host, { action: "close", rev: current.rev }, roster);
+      const closed = await newStore(host, { action: "admin" }, roster);
+      await newStore(host, { action: "collect", rev: closed.rev }, roster);
+      await assert.rejects(
+        newStore(roster[0], {
+          action: "answer",
+          round: 1,
+          edition: old.edition,
+          version: 0,
+          nonce: "old-team-form",
+          answers: valid(defaults.questions.slice(0, 4)).map((v) => [v]),
+        }),
+        { status: 409 },
+      );
     } finally {
       await db.terminate();
     }
