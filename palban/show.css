@@ -613,3 +613,26 @@ details[open] > :not(summary) {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.missing-list,
+.question-tally ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.missing-list li,
+.question-tally li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  border-bottom: 1px solid #dbe2f1;
+  padding: 0.5rem 0;
+}
+.question-tally {
+  margin-block: 1.5rem;
+}
+.question-tally li b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

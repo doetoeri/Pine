@@ -11,7 +11,7 @@ import {
   nonce,
   answerField,
   notify,
-} from "./common.js";
+} from "./common.js?v=survey-monitor";
 let generation = 0;
 root.innerHTML = title("팔반의 선택", "팀 대표석");
 connect(async (uid) => {

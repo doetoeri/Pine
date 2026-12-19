@@ -1,5 +1,14 @@
-import { $, root, api, esc, pad, notify, demo } from "./common.js";
-import { ruleCard } from "./rules.js";
+import {
+  $,
+  root,
+  api,
+  esc,
+  pad,
+  notify,
+  demo,
+  practice,
+} from "./common.js?v=survey-monitor";
+import { ruleCard } from "./rules.js?v=survey-monitor";
 import { sting } from "./sound.js";
 
 const sample = demo && new URLSearchParams(location.search).has("preview");
@@ -446,7 +455,12 @@ function draw(s, replay = false) {
   active = s;
   previous = s;
   fit();
-  if (!sample) $(".status em").textContent = s.live ? "LIVE" : "리허설";
+  if (!sample)
+    $(".status em").textContent = practice
+      ? "예행연습"
+      : s.live
+        ? "LIVE"
+        : "리허설";
 }
 $("#play").onclick = () => {
   if (sample) runReel();

@@ -275,3 +275,130 @@ test(
     }
   },
 );
+
+test("monitoring reports missing accounts and counts without exposing them on the board", () => {
+  const d = initial();
+  operate(d, host, { action: "open", rev: d.setup.rev }, roster);
+  operate(d, roster[0], {
+    action: "submit",
+    edition: d.setup.edition,
+    answers: valid(d.setup.questions),
+    nonce: "survey-monitor",
+  });
+  const admin = operate(d, host, { action: "admin" }, roster);
+  assert.equal(admin.used, 1);
+  assert.equal(admin.missing.length, 32);
+  assert.ok(!admin.missing.some(({ uid }) => uid === roster[0].uid));
+  assert.equal(admin.rows[3].rows[0].n, 1);
+  assert.equal(admin.rows[3].ranked.length, 0);
+  assert.equal(admin.rows[0].ranked[0].n, 1);
+  const publicView = operate(d, null, { action: "board" });
+  assert.equal(publicView.missing, undefined);
+  assert.equal(publicView.rows, undefined);
+  assert.throws(() => operate(d, roster[1], { action: "admin" }, roster), {
+    status: 403,
+  });
+});
+
+test(
+  "reminders go only to currently missing accounts, once per survey, with independent practice",
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const db = new Firestore({ projectId: "demo-palban" });
+    const key = "monitor-" + Date.now();
+    const sender = { ...host, uid: key };
+    try {
+      const normal = eventStore(db, key, { reminders: true });
+      const other = eventStore(db, key, { reminders: true });
+      const practice = eventStore(db, key + "-practice", { practice: true });
+      const main = await normal(sender, { action: "open", rev: 0 }, roster);
+      await normal(
+        roster[0],
+        {
+          action: "submit",
+          edition: main.edition,
+          nonce: "already-submitted",
+          answers: valid(main.questions),
+        },
+        roster,
+      );
+      const remind = {
+        action: "remindSurvey",
+        edition: main.edition,
+        confirm: true,
+      };
+      await assert.rejects(normal(roster[0], remind, roster), { status: 403 });
+      assert.deepEqual(
+        await normal(sender, { ...remind, uid: roster[0].uid }, roster),
+        { sent: 0, alreadySent: 0 },
+      );
+      await assert.rejects(
+        normal(sender, { ...remind, edition: "old" }, roster),
+        { status: 409 },
+      );
+      const [one, two] = await Promise.all([
+        normal(sender, remind, roster),
+        other(sender, remind, roster),
+      ]);
+      assert.equal(one.sent + two.sent, 32);
+      assert.equal(one.alreadySent + two.alreadySent, 32);
+      const notices = await db
+        .collectionGroup("personalNotifications")
+        .where("createdByUid", "==", key)
+        .get();
+      assert.equal(notices.size, 32);
+      assert.ok(
+        notices.docs.every((doc) => doc.get("targetUid") !== roster[0].uid),
+      );
+      let mock = await practice(
+        sender,
+        { action: "practiceSurvey", rev: 0 },
+        roster,
+      );
+      assert.equal(mock.used, 24);
+      assert.deepEqual(mock.missing, []);
+      await assert.rejects(
+        practice(sender, { ...remind, edition: mock.edition }, roster),
+        { status: 403 },
+      );
+      for (let round = 1; round <= 3; round++) {
+        mock = await practice(
+          sender,
+          { action: "collect", rev: mock.rev },
+          roster,
+        );
+        mock = await practice(
+          sender,
+          { action: "practiceTeams", rev: mock.rev },
+          roster,
+        );
+        assert.equal(Object.keys(mock.sheets[round]).length, 6);
+        mock = await practice(
+          sender,
+          { action: "lock", rev: mock.rev },
+          roster,
+        );
+        for (let j = 0; j < 4; j++) {
+          mock = await practice(
+            sender,
+            { action: "reveal", rev: mock.rev },
+            roster,
+          );
+          mock = await practice(
+            sender,
+            { action: "next", rev: mock.rev, skip: true },
+            roster,
+          );
+        }
+      }
+      assert.equal(mock.stage, "final");
+      assert.equal((await normal(sender, { action: "admin" }, roster)).used, 1);
+      await assert.rejects(
+        normal(sender, { action: "practiceSurvey", rev: main.rev }, roster),
+        { status: 403 },
+      );
+    } finally {
+      await db.terminate();
+    }
+  },
+);

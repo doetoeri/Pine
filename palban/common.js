@@ -9,9 +9,14 @@ export const esc = (v) =>
       ],
   );
 export const demo = globalThis.PALBAN_DEMO === true;
+export const practice =
+  new URLSearchParams(location.search).get("practice") === "1";
 const page = document.body.dataset.page;
-const endpoint = "/api/class-ops/palban";
-const path = (p) => "/palban/" + (p === "survey" ? "" : p + "/");
+const endpoint = "/api/class-ops/palban" + (practice ? "/practice" : "");
+export const path = (p) =>
+  "/palban/" +
+  (p === "survey" ? "" : p + "/") +
+  (practice ? "?practice=1" : "");
 const links = {
   survey: "조사",
   team: "참여자",
@@ -19,14 +24,14 @@ const links = {
   admin: "관리자",
 };
 $("#header").innerHTML =
-  `<a href="/" class="brand"><span></span>PinCon</a><nav>${Object.entries(
-    links,
-  )
+  `<a href="/" class="brand"><span></span>PinCon</a><nav>${Object.entries(links)
     .map(
       ([id, name]) =>
         `<a href="${path(id)}" ${id === page ? 'aria-current="page"' : ""}>${name}</a>`,
     )
-    .join("")}</nav><small id="mode">${demo ? "리허설" : ""}</small>`;
+    .join(
+      "",
+    )}</nav><small id="mode">${practice ? "예행연습" : demo ? "리허설" : ""}</small>`;
 export const pad = (n) => String(n).padStart(2, "0");
 export const title = (kicker, title, desc = "") =>
   `<div class="title"><div class="brow">${esc(kicker)}</div><h1>${esc(title)}</h1>${desc ? `<p>${esc(desc)}</p>` : ""}</div>`;
@@ -89,7 +94,11 @@ export async function api(action, params = {}) {
       networkRetries: 0,
     });
   }
-  $("#mode").textContent = data.live ? "본행사" : "리허설";
+  $("#mode").textContent = practice
+    ? "예행연습"
+    : data.live
+      ? "본행사"
+      : "리허설";
   return data;
 }
 export function message(err) {

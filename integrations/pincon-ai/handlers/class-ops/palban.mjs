@@ -14,8 +14,33 @@ import {
   operate,
   readActions,
 } from "../../lib/palban.mjs";
+import { notificationRecord } from "../accounts/personal-notifications.mjs";
 
-export function eventStore(db, eventId) {
+const reminder = {
+  title: "8반 학급조사 참여 안내",
+  body: "아직 학급조사 응답이 접수되지 않았어요. PinCon 알림을 확인한 뒤 https://pincon.app/palban/ 에서 학급조사에 참여해 주세요.",
+};
+
+async function writeReminders(tx, db, actor, targets) {
+  if (!targets.length) return { sent: 0, alreadySent: 0 };
+  const notifications = db.collection(
+    `schools/${SCHOOL_ID}/personalNotifications`,
+  );
+  const refs = targets.map(({ key }) => notifications.doc("palban-" + key));
+  const snapshots = await tx.getAll(...refs);
+  let sent = 0;
+  for (const [i, snapshot] of snapshots.entries()) {
+    if (snapshot.exists) continue;
+    tx.create(
+      snapshot.ref,
+      notificationRecord(actor, targets[i].person, reminder),
+    );
+    sent++;
+  }
+  return { sent, alreadySent: targets.length - sent };
+}
+
+export function eventStore(db, eventId, options = {}) {
   // Server-only documents. Never expose the private event snapshot to the board.
   const ref = db
     .collection("palbanEvents2026")
@@ -43,7 +68,9 @@ export function eventStore(db, eventId) {
         const d = initial();
         for (const doc of snaps)
           if (doc.exists) d[doc.id] = JSON.parse(doc.get("json"));
-        const result = operate(d, actor, body, roster);
+        const result = operate(d, actor, body, roster, options);
+        if (body.action === "remindSurvey")
+          return writeReminders(tx, db, actor, result.targets);
         if (!readActions.has(body.action)) {
           for (const snap of snaps) {
             if (d[snap.id] === undefined) {
@@ -74,13 +101,13 @@ export function eventStore(db, eventId) {
 }
 
 const stores = new Map();
-function storeFor(eventId) {
+function storeFor(eventId, options) {
   if (!stores.has(eventId))
-    stores.set(eventId, eventStore(firestore(), eventId));
+    stores.set(eventId, eventStore(firestore(), eventId, options));
   return stores.get(eventId);
 }
-export default async function palban(req, res) {
-  const headers = corsHeaders(req);
+export default async function palban(req, res, { practice = false } = {}) {
+  const headers = { ...corsHeaders(req), "Cache-Control": "no-store" };
   const send = (code, data) => sendJson(res, code, data, headers);
   if (req.method === "OPTIONS") return send(204, {});
   if (!["GET", "POST"].includes(req.method))
@@ -94,8 +121,10 @@ export default async function palban(req, res) {
         JSON.stringify(body).length < 40000,
     );
     const live =
+      !practice &&
       process.env.PALBAN_LIVE === "1" &&
       process.env.VERCEL_ENV === "production";
+    const reminders = !practice && process.env.VERCEL_ENV === "production";
 
     let actor = null,
       roster = [];
@@ -115,12 +144,16 @@ export default async function palban(req, res) {
         actor.operator &&
         !["team", "answer", "submit", "survey"].includes(body.action)
       ) {
-        roster = (await classUsers("1-8")).filter((p) => !p.mustChangePin);
+        roster = await classUsers("1-8");
       }
     }
-    const store = storeFor(SCHOOL_ID + "-1-8-" + (live ? "live" : "rehearsal"));
+    const eventId =
+      SCHOOL_ID +
+      "-1-8-" +
+      (practice ? "practice" : live ? "live" : "rehearsal");
+    const store = storeFor(eventId, { practice, reminders });
     const value = await store(actor, body, roster);
-    return send(200, { ...value, live });
+    return send(200, { ...value, live, practice, reminders });
   } catch (error) {
     const status = error.status || 503;
     return send(
