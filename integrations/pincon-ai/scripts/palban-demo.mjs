@@ -55,6 +55,7 @@ function save(d) {
   state = d;
 }
 save(state);
+let practiceState = initial();
 const types = {
   ".css": "text/css",
   ".html": "text/html",
@@ -76,7 +77,11 @@ createServer(async (req, res) => {
   try {
     if (path === "/firebase-config.js")
       return send(200, types[".js"], "globalThis.PALBAN_DEMO=true;");
-    if (path === "/api/class-ops/palban") {
+    if (
+      path === "/api/class-ops/palban" ||
+      path === "/api/class-ops/palban/practice"
+    ) {
+      const practice = path.endsWith("/practice");
       let raw = "";
       for await (const chunk of req) {
         raw += chunk;
@@ -84,10 +89,17 @@ createServer(async (req, res) => {
       }
       const b = req.method === "GET" ? { action: "board" } : JSON.parse(raw);
       const actor = b.as === "host" ? host : roster.find((p) => p.uid === b.as);
-      const d = structuredClone(state);
-      const value = operate(d, actor, b, roster);
-      if (!readActions.has(b.action)) save(d);
-      return send(200, "application/json", JSON.stringify(value));
+      const d = structuredClone(practice ? practiceState : state);
+      const value = operate(d, actor, b, roster, { practice });
+      if (!readActions.has(b.action)) {
+        if (practice) practiceState = d;
+        else save(d);
+      }
+      return send(
+        200,
+        "application/json",
+        JSON.stringify({ ...value, practice }),
+      );
     }
     const alias = {
       "/": "/palban/",

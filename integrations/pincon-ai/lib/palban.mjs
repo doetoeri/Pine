@@ -67,6 +67,15 @@ function validate(answers, qs) {
 function identity(s, actor) {
   return hash(s.edition + "|" + actor.uid);
 }
+function missingParticipants(d, roster) {
+  return roster.filter(
+    (person) =>
+      person.uid &&
+      person.classKey === "1-8" &&
+      person.status === "ACTIVE" &&
+      !d.receipts[identity(d.setup, person)],
+  );
+}
 export function surveyView(d, actor) {
   const s = d.setup;
   const saved = !!d.receipts[identity(s, actor)];
@@ -306,7 +315,9 @@ function reveal(d, b) {
     ballots: Object.keys(d.ballots).length,
   });
 }
-function manage(d, b, roster) {
+const exampleChoices = ["가상 응답 A", "가상 응답 B", "가상 응답 C"];
+
+function manage(d, b, roster, practice) {
   const s = d.setup,
     g = s.game;
   check(b.rev === s.rev, "다른 창에서 변경했습니다. 새로고침하세요.", 409);
@@ -316,6 +327,46 @@ function manage(d, b, roster) {
   if (["collect", "lock", "reveal", "next", "undo", "slide"].includes(b.action))
     s.cue = null;
   switch (b.action) {
+    case "practiceSurvey": {
+      check(practice, "예행연습에서만 사용할 수 있습니다.", 403);
+      at("ready");
+      for (let i = 0; i < 24; i++)
+        d.ballots[randomUUID()] = s.questions.map((q, j) => {
+          const choices = q.choices.length ? q.choices : exampleChoices;
+          return choices[
+            (j + [0, 0, 0, 0, 1, 1, 2, 3][i % 8] + Math.floor(i / 8) * 3) %
+              choices.length
+          ];
+        });
+      for (const [i, q] of s.questions.entries())
+        if (!q.choices.length)
+          s.review[i] = Object.fromEntries(
+            exampleChoices.map((value) => [hash(value), value]),
+          );
+      s.stage = "review";
+      s.cue = null;
+      s.slide = null;
+      break;
+    }
+    case "practiceTeams": {
+      check(practice, "예행연습에서만 사용할 수 있습니다.", 403);
+      at("collect");
+      const sheets = (s.sheets[g.round] ??= {});
+      for (let i = 0; i < s.teams.length; i++) {
+        if (sheets[i]) continue;
+        const answers = s.questions
+          .slice(roundStart(s), roundStart(s) + 4)
+          .map((q, j) => {
+            const choices = q.choices.length ? q.choices : exampleChoices;
+            return Array.from(
+              { length: Math.min(limit(s), choices.length) },
+              (_, k) => choices[(i + j + k) % choices.length],
+            );
+          });
+        sheets[i] = { answers, version: 1, nonce: randomUUID() };
+      }
+      break;
+    }
     case "cue":
       check([null, "title", "standings", "round"].includes(b.kind));
       s.slide = null;
@@ -391,7 +442,7 @@ function manage(d, b, roster) {
       at("review", "break");
       check(Object.keys(d.ballots).length, "조사 응답이 필요합니다.");
       check(
-        s.teams.every((t) => roster.some((p) => p.uid === t.uid)),
+        practice || s.teams.every((t) => roster.some((p) => p.uid === t.uid)),
         "현재 8반 계정으로 여섯 팀의 대표를 지정하세요.",
       );
       if (s.stage === "break") g.round++;
@@ -449,7 +500,13 @@ function manage(d, b, roster) {
   }
   s.rev++;
 }
-export function operate(d, actor, b, roster = []) {
+export function operate(
+  d,
+  actor,
+  b,
+  roster = [],
+  { practice = false, reminders = false } = {},
+) {
   const s = d.setup;
   if (b.action === "board") return board(s);
   check(
@@ -465,6 +522,23 @@ export function operate(d, actor, b, roster = []) {
   if (b.action === "team") return teamView(s, actor);
   if (b.action === "answer") return submitTeam(s, actor, b);
   check(actor.operator, "운영자만 사용할 수 있습니다.", 403);
+  if (b.action === "remindSurvey") {
+    check(
+      reminders && !practice,
+      "이 모드에서는 알림을 보낼 수 없습니다.",
+      403,
+    );
+    check(
+      s.stage === "survey" && b.edition === s.edition,
+      "접수 상태가 바뀌었습니다. 새로고침하세요.",
+      409,
+    );
+    check(b.confirm === true);
+    const targets = missingParticipants(d, roster)
+      .filter((person) => !b.uid || person.uid === b.uid)
+      .map((person) => ({ person, key: identity(s, person) }));
+    return { targets };
+  }
   if (b.action === "resetSurvey") {
     check(s.rev === b.rev, "새로고침 후 다시 시도하세요.", 409);
     check(b.confirm === "초기화", "확인란에 초기화라고 입력하세요.");
@@ -510,10 +584,16 @@ export function operate(d, actor, b, roster = []) {
     const rev = s.rev + 1;
     Object.assign(s, clone(copy.setup), { rev });
   } else if (b.action === "paper") {
-    const target = roster.find((v) => v.uid === b.uid);
+    const target = roster.find((v) => v.uid === b.uid && !v.mustChangePin);
     check(target, "8반 계정을 선택하세요.");
     submitSurvey(d, target, b, true);
-  } else if (b.action !== "admin") manage(d, b, roster);
+  } else if (b.action !== "admin")
+    manage(
+      d,
+      b,
+      roster.filter((v) => !v.mustChangePin),
+      practice,
+    );
   const { history, review, ...safe } = s;
   return {
     ...safe,
@@ -521,7 +601,19 @@ export function operate(d, actor, b, roster = []) {
     undo: history.length,
     used: Object.keys(d.ballots).length,
     rows: results(d),
-    roster: roster.map(({ uid, number }) => ({ uid, number })),
+    roster: roster
+      .filter((v) => !v.mustChangePin)
+      .map(({ uid, number }) => ({ uid, number })),
+    missing: practice
+      ? []
+      : missingParticipants(d, roster).map(
+          ({ uid, number, name, mustChangePin }) => ({
+            uid,
+            number,
+            name,
+            needsPin: mustChangePin === true,
+          }),
+        ),
   };
 }
 export const readActions = new Set(["board", "survey", "team", "admin"]);

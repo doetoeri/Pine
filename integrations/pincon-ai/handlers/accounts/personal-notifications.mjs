@@ -105,7 +105,7 @@ async function migrateLegacy(actor) {
   return moved;
 }
 
-function notificationRecord(actor, target, body, broadcastId = "") {
+export function notificationRecord(actor, target, body, broadcastId = "") {
   const title = text(body.title, 100);
   if (!title) throw Object.assign(new Error("title-required"), { status: 400 });
   const message = text(body.body, 800);

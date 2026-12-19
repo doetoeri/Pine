@@ -9,8 +9,10 @@ import {
   esc,
   notify,
   nonce,
-} from "./common.js";
-import { ruleCard } from "./rules.js";
+  path,
+  practice,
+} from "./common.js?v=survey-monitor";
+import { ruleCard } from "./rules.js?v=survey-monitor";
 let state,
   busy = false;
 const stages = {
@@ -33,8 +35,8 @@ const options = (list, selected) =>
         `<option value="${esc(uid)}" ${uid === selected ? "selected" : ""}>${number}번</option>`,
     )
     .join("");
-const detail = (heading, body, open = false) =>
-  `<details ${open ? "open" : ""}><summary>${heading}</summary>${body}</details>`;
+const detail = (heading, body, open = false, panel = "") =>
+  `<details data-panel="${panel}" ${open ? "open" : ""}><summary>${heading}</summary>${body}</details>`;
 function setup(s) {
   let html = "";
   if (["ready", "survey", "review", "break"].includes(s.stage)) {
@@ -88,19 +90,20 @@ function review(s) {
 function progress(s) {
   const { stage, game: g, teams } = s;
   const count = teams.filter((_, i) => s.sheets[g.round]?.[i]).length;
-  const status = `<div class="line"><b>${stages[stage]}</b><span>조사 ${s.used} / 33명</span></div>`;
+  const status = `<div class="line"><b>${stages[stage]}</b><span id="surveyCount">조사 ${s.used} / 33명</span></div>`;
   if (stage === "ready")
     return (
       status +
       button("editQuestions", "조사 문항 설정", true) +
-      button("open", "학급조사 열기")
+      button("open", "학급조사 열기") +
+      (practice ? button("practiceSurvey", "가상 응답 24건으로 시작") : "")
     );
   if (stage === "survey")
     return (
       status +
       `<progress max="33" value="${s.used}"></progress>` +
       button("close", "조사 마감", true) +
-      (globalThis.PALBAN_DEMO
+      (practice || globalThis.PALBAN_DEMO
         ? ""
         : '<a href="/palban/qr.png" download="학급조사.png">조사 QR 저장</a>')
     );
@@ -114,6 +117,8 @@ function progress(s) {
   let main = "";
   if (stage === "collect") {
     main = `<h2>${g.round}라운드 · ${count} / 6팀 제출</h2><div class="team-status">${teams.map((t, i) => `<span>${esc(t.name)}　${s.sheets[g.round]?.[i] ? "완료" : "대기"}</span>`).join("")}</div>${button("lock", "답안 마감 · 정답판 열기", true)}`;
+    if (practice && count < 6)
+      main += button("practiceTeams", "미제출 팀에 가상 답안 채우기");
   } else if (stage === "reveal") {
     const rows = s.rows[g.index].ranked,
       next = rows[g.shown.length];
@@ -168,14 +173,75 @@ function slides(s) {
   };
   return `<div class="monitor">${ruleCard(rules)}</div><div class="row">${n ? control(n - 1, "이전") : ""}${n < 3 ? control(n + 1, "다음") : ""}${control("off", "설명 종료")}</div>`;
 }
+function surveyMonitor(s, open) {
+  const missing = s.missing || [];
+  const canRemind = s.stage === "survey" && s.reminders === true;
+  const participants =
+    s.stage === "ready" || practice
+      ? ""
+      : detail(
+          `미제출 학생 ${missing.length}명`,
+          missing.length
+            ? `<p>활성화된 8반 PinCon 계정 기준입니다.${canRemind ? " 같은 조사에서는 계정당 한 번 알릴 수 있습니다." : ""}</p>
+       ${canRemind ? button("remindSurvey", "미제출 학생 전체에 알림") : ""}
+       <ul class="missing-list">${missing.map((person) => `<li class="line"><span>${esc(person.number)}번 ${esc(person.name)}${person.needsPin ? " · PIN 변경 필요" : ""}</span>${canRemind ? button("remindSurvey", "알림", false, `data-uid="${esc(person.uid)}" aria-label="${esc(person.number)}번 ${esc(person.name)}에게 알림"`) : ""}</li>`).join("")}</ul>`
+            : "<p>미제출로 표시된 학생이 없습니다.</p>",
+          open.missing,
+          "missing",
+        );
+  const collecting = s.stage === "survey";
+  const aggregate = detail(
+    collecting ? "문항별 실시간 집계" : "문항별 조사 결과",
+    (collecting
+      ? "<p>주관식은 검수 전 응답별 건수를 표시합니다.</p>"
+      : button("csv", "CSV 저장")) +
+      s.rows
+        .map((r, i) => {
+          const q = s.questions[i];
+          const entries =
+            collecting && q.choices.length
+              ? q.choices
+                  .map((name) => ({
+                    name,
+                    n: r.rows.find((row) => row.value === name)?.n || 0,
+                  }))
+                  .sort((a, b) => b.n - a.n)
+              : collecting
+                ? r.rows
+                    .map((row) => ({ name: row.value, n: row.n }))
+                    .sort((a, b) => b.n - a.n)
+                : r.ranked;
+          return `<section class="question-tally"><h3>${i + 1}. ${esc(q.prompt)}</h3>${
+            entries.length
+              ? `<ul>${entries.map((entry) => `<li><span>${esc(entry.name)}</span><b>${entry.n}표</b></li>`).join("")}</ul>`
+              : "<p>집계된 응답이 없습니다.</p>"
+          }</section>`;
+        })
+        .join(""),
+    open.aggregate,
+    "aggregate",
+  );
+  return participants + aggregate;
+}
+function openMonitor() {
+  return Object.fromEntries(
+    [...root.querySelectorAll("#surveyMonitor details[open]")].map((panel) => [
+      panel.dataset.panel,
+      true,
+    ]),
+  );
+}
 function draw(s) {
+  const open = openMonitor();
   state = s;
-  root.innerHTML = `<div class="line"><h1>진행석</h1><a href="/palban/board/" target="_blank" rel="noopener">전자칠판 ↗</a></div>
+  root.innerHTML = `<div class="line"><h1>진행석</h1><a href="${path("board")}" target="_blank" rel="noopener">전자칠판 ↗</a></div>
+ <p class="line">${practice ? '<strong>예행연습 · 별도 기록</strong><a href="/palban/admin/">조사 진행석으로</a>' : '<a href="/palban/admin/?practice=1">예행연습 열기 ↗</a>'}</p>
  <section class="paper console">${slides(s)}${s.slide === null && !s.cue ? progress(s) : ""}${button("admin", "새로고침")}</section>
+ <section id="surveyMonitor">${surveyMonitor(s, open)}</section>
  ${s.stage === "review" ? review(s) : ""}${setup(s)}
  ${detail("초기화", `<p>응답, 제출 기록, 점수와 진행 백업을 삭제하고 조사 준비 상태로 돌아갑니다. 저장된 문항, 팀 대표, 배점은 유지됩니다.</p>${button("resetSurvey", "조사 기록 초기화")}${s.stage === "ready" ? `<p>저장된 질문과 보기를 처음 제공된 후보 문항으로 바꿉니다.</p>${button("defaultQuestions", "기본 후보 문항으로 되돌리기")}` : ""}`)}
  ${detail("진행 상태 백업", `<p>현재 설정과 진행 상태를 서버에 한 번 저장합니다. 백업 뒤 새 답안이 들어오면 복구가 제한됩니다.</p>${button("checkpoint", "현재 상태 저장")}${s.checkpoint ? `<p>${esc(new Date(s.checkpoint).toLocaleString("ko-KR"))}</p>${button("restore", "저장 시점으로 복구")}` : ""}`)}
- ${detail("조사 집계", button("csv", "CSV 저장") + s.rows.map((r, i) => `<h3>${i + 1}. ${esc(s.questions[i].prompt)}</h3>${r.ranked.map((v) => `<p>${v.rank}위　${esc(v.name)} · ${v.n}표</p>`).join("")}`).join(""))}`;
+ `;
 }
 function csv() {
   const quote = (v) =>
@@ -206,7 +272,18 @@ function send(el, action, params = {}) {
   return attempt(el, async () => {
     busy = true;
     try {
-      draw(await api(action, { rev: state.rev, ...params }));
+      const result = await api(action, { rev: state.rev, ...params });
+      if (action === "remindSurvey") {
+        notify(
+          result.sent
+            ? `미제출 학생 ${result.sent}명에게 PinCon 알림을 보냈습니다.`
+            : result.alreadySent
+              ? "이미 알림을 보낸 계정입니다."
+              : "현재 미제출인 대상이 없습니다.",
+        );
+        return;
+      }
+      draw(result);
       if (["resetSurvey", "defaultQuestions", "questions"].includes(action))
         $("#questions").closest("details").open = true;
       notify(
@@ -229,6 +306,16 @@ root.onclick = (e) => {
     g = s.game,
     p = {};
   if (a === "csv") return csv();
+  if (a === "remindSurvey") {
+    const target = s.missing.find((person) => person.uid === el.dataset.uid);
+    if (el.dataset.uid && !target)
+      return notify("미제출 목록을 새로고침하세요.");
+    const label = target
+      ? `${target.number}번 ${target.name || ""} 학생`
+      : "현재 미제출 학생 전체";
+    if (!confirm(`${label}에게 학급조사 참여 알림을 보낼까요?`)) return;
+    return send(el, a, { uid: target?.uid, edition: s.edition, confirm: true });
+  }
   if (a === "editQuestions") {
     const editor = $("#questions");
     editor.closest("details").open = true;
@@ -342,12 +429,7 @@ root.innerHTML = title("운영자 전용", "진행석");
 connect(async () => {
   draw(await api("admin"));
   setInterval(async () => {
-    if (
-      document.hidden ||
-      busy ||
-      !["survey", "collect"].includes(state.stage) ||
-      $("details[open]")
-    )
+    if (document.hidden || busy || !["survey", "collect"].includes(state.stage))
       return;
     const prev = state;
     try {
@@ -355,12 +437,21 @@ connect(async () => {
       if (
         prev === state &&
         !busy &&
-        !$("details[open]") &&
         (next.rev !== prev.rev ||
           next.used !== prev.used ||
+          JSON.stringify(next.missing) !== JSON.stringify(prev.missing) ||
           JSON.stringify(next.sheets) !== JSON.stringify(prev.sheets))
-      )
-        draw(next);
+      ) {
+        if (!$("details[open][data-panel='']")) draw(next);
+        else if (next.rev === prev.rev && next.stage === "survey") {
+          state = next;
+          const count = $("#surveyCount");
+          if (count) count.textContent = `조사 ${next.used} / 33명`;
+          const bar = $(".console progress");
+          if (bar) bar.value = next.used;
+          $("#surveyMonitor").innerHTML = surveyMonitor(next, openMonitor());
+        }
+      }
     } catch {
       notify("접수 현황 갱신 대기 중");
     }
