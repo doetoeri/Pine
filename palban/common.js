@@ -186,9 +186,11 @@ export function answerField(
   name,
   value = "",
   placeholder = "답을 입력하세요",
+  required = true,
 ) {
+  const constraint = required ? "required" : "";
   return q.choices.length
-    ? `<select name="${name}" required><option value="">답 선택</option>${q.choices.map((v) => `<option ${v === value ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`
-    : `<input name="${name}" required maxlength="40" placeholder="${placeholder}" value="${esc(value)}">`;
+    ? `<select name="${name}" ${constraint}><option value="">답 선택</option>${q.choices.map((v) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`
+    : `<input name="${name}" ${constraint} maxlength="40" placeholder="${placeholder}" value="${esc(value)}">`;
 }
 export const nonce = () => crypto.randomUUID();

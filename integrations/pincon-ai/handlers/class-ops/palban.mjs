@@ -51,9 +51,17 @@ export function eventStore(db, eventId, options = {}) {
   async function execute(actor, body, roster) {
     if (body.action === "board") {
       const snap = await ref.doc("board").get();
-      return snap.exists
-        ? JSON.parse(snap.get("json"))
-        : board(initial().setup);
+      if (!snap.exists) return board(initial().setup);
+      const view = JSON.parse(snap.get("json"));
+      if (
+        !view.cue &&
+        ["collect", "reveal"].includes(view.stage) &&
+        !Array.isArray(view.choices)
+      ) {
+        const setup = await ref.doc("setup").get();
+        if (setup.exists) return board(JSON.parse(setup.get("json")));
+      }
+      return view;
     }
     return db.runTransaction(
       async (tx) => {

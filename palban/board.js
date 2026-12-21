@@ -7,8 +7,8 @@ import {
   notify,
   demo,
   practice,
-} from "./common.js?v=survey-monitor";
-import { ruleCard } from "./rules.js?v=survey-monitor";
+} from "./common.js?v=team-picks";
+import { ruleCard } from "./rules.js?v=team-picks";
 import { sting } from "./sound.js";
 
 const sample = demo && new URLSearchParams(location.search).has("preview");
@@ -236,12 +236,25 @@ function roundCard(s, hold) {
   else frame.insertAdjacentHTML("beforeend", body);
   sound("round");
 }
+const letter = (i) => String.fromCharCode(65 + i);
+function choices(s) {
+  if (!Array.isArray(s.choices)) return "";
+  if (!s.choices.length) return '<p class="essay-type">주관식</p>';
+  const columns = s.choices.length >= 9 ? 5 : Math.min(4, s.choices.length);
+  return `<ol class="question-choices" aria-label="선택지" style="--columns:${columns}">${s.choices
+    .map(
+      (choice, i) =>
+        `<li><b aria-hidden="true">${letter(i)}</b><span data-fit>${esc(choice)}</span></li>`,
+    )
+    .join("")}</ol>`;
+}
 function collect(s, reset, entering) {
   if (reset)
-    frame.innerHTML = `<div class="collect">
-  ${strip("ROUND " + pad(s.round), "답안 접수")}
-  <h1>${s.limit === 1 ? "가장 많은 선택은?" : "우리 반의 선택은?"}</h1>
-  <p>팀 대표가 네 문제를 함께 제출합니다 <i></i> 문제당 ${s.limit}개</p>
+    frame.innerHTML = `<div class="collect ${s.prompt ? "active-question" : ""}">
+  ${strip("ROUND " + pad(s.round), s.prompt ? `제 ${s.index + 1} 문항 · 답안 접수` : "답안 접수")}
+  <h1 class="prompt" data-fit>${esc(s.prompt || (s.limit === 1 ? "가장 많은 선택은?" : "우리 반의 선택은?"))}</h1>
+  ${choices(s)}
+  <p class="collect-hint">팀 대표가 네 문제를 함께 제출합니다 <i></i> 문제당 ${s.limit}개</p>
   <div id="lamps">${s.teams.map((v, i) => `<div style="--team:${colors[i]};--i:${i}">${name(v)}<b></b></div>`).join("")}</div>
   <div class="completion"><strong></strong> / 6팀 제출</div></div>`;
   const lamps = [...$("#lamps").children];
@@ -286,11 +299,38 @@ function scores(s, reset, last) {
     );
   });
 }
+function teamPicks(s, reset) {
+  if (
+    !reset &&
+    JSON.stringify(previous?.teamPicks) === JSON.stringify(s.teamPicks)
+  )
+    return;
+  rail.classList.toggle("has-picks", Array.isArray(s.teamPicks));
+  for (const [i, cell] of [...rail.children].entries()) {
+    cell.querySelector(".on-air-picks")?.remove();
+    if (!Array.isArray(s.teamPicks)) continue;
+    const picks = s.teamPicks[i] || [];
+    cell.querySelector("strong").insertAdjacentHTML(
+      "beforebegin",
+      `<ul class="on-air-picks" aria-label="${esc(s.teams[i])} 선택">${
+        picks.length
+          ? picks
+              .map((pick) => {
+                const index = s.choices?.indexOf(pick) ?? -1;
+                return `<li>${index < 0 ? "" : `<b>${letter(index)}</b>`}<span data-fit>${esc(pick)}</span></li>`;
+              })
+              .join("")
+          : '<li class="unsubmitted"><span>미제출</span></li>'
+      }</ul>`,
+    );
+  }
+}
 function question(s, reset, last) {
   if (reset) {
     frame.innerHTML = `<div class="question-screen">
   ${strip("ROUND " + pad(s.round), "제 " + (s.index + 1) + " 문항")}
   <h1 class="prompt" data-fit>${esc(s.prompt)}</h1>
+  ${choices(s)}
   <div id="answers"></div></div>`;
   }
   if (!reset && JSON.stringify(previous.shown) === JSON.stringify(s.shown))
@@ -428,7 +468,12 @@ function draw(s, replay = false) {
     JSON.stringify(s.scores) !== JSON.stringify(previous?.scores)
   )
     finishCounts();
-  if (!rail.hidden) scores(s, reset, last);
+  if (!rail.hidden) {
+    scores(s, reset, last);
+    teamPicks(s, reset);
+  } else {
+    rail.classList.remove("has-picks");
+  }
   switch (kind) {
     case "collect":
       collect(s, reset, newRound);
@@ -483,7 +528,7 @@ async function sync() {
   }
 }
 async function runReel() {
-  const { reel, runtime } = await import("./reel.js");
+  const { reel, runtime } = await import("./reel.js?v=team-picks");
   clearTimeout(reelTimer);
   const start = performance.now();
   key = "";

@@ -145,6 +145,10 @@ const roundStart = (s) => (s.game.round - 1) * 4;
 function currentSheet(s, index) {
   return s.sheets[s.game.round]?.[index];
 }
+function submitted(s, index) {
+  const answers = currentSheet(s, index)?.answers;
+  return answers?.length === 4 && answers.every((picks) => picks.length > 0);
+}
 function limit(s) {
   return s.mode === "votes" ? 1 : s.scale[s.game.round - 1].limit;
 }
@@ -161,9 +165,27 @@ export function teamView(s, actor) {
     limit: limit(s),
     stage: s.stage,
     version: saved?.version || 0,
+    submitted: submitted(s, team),
     answers: saved?.answers || [],
     questions: open ? s.questions.slice(roundStart(s), roundStart(s) + 4) : [],
   };
+}
+function validatePicks(s, index, values) {
+  check(
+    Array.isArray(values) && values.length === limit(s),
+    `문제마다 답 ${limit(s)}개를 입력하세요.`,
+  );
+  const picks = values.map((v) => word(v));
+  const choices = s.questions[index].choices;
+  check(
+    !choices.length || picks.every((p) => choices.includes(p)),
+    "보기에서 답을 선택하세요.",
+  );
+  check(
+    new Set(picks.map(normalize)).size === picks.length,
+    "같은 문제에는 서로 다른 답을 적어 주세요.",
+  );
+  return picks;
 }
 function submitTeam(s, actor, body) {
   const index = s.teams.findIndex((t) => t.uid === actor.uid);
@@ -185,20 +207,44 @@ function submitTeam(s, actor, body) {
     409,
   );
   check(Array.isArray(body.answers) && body.answers.length === 4);
-  const answers = body.answers.map((values, j) => {
-    check(Array.isArray(values) && values.length === limit(s));
-    const picks = values.map((v) => word(v));
-    const choices = s.questions[roundStart(s) + j].choices;
-    check(!choices.length || picks.every((p) => choices.includes(p)));
-    check(
-      new Set(picks.map(normalize)).size === picks.length,
-      "같은 문제에는 서로 다른 답을 적어 주세요.",
-    );
-    return picks;
-  });
+  const answers = body.answers.map((values, j) =>
+    validatePicks(s, roundStart(s) + j, values),
+  );
   s.sheets[round] ??= {};
   s.sheets[round][index] = { answers, version: body.version + 1, nonce };
   return teamView(s, actor);
+}
+function recordTeamPicks(s, body, index) {
+  check(body.index === index, "표시 중인 문항이 바뀌었습니다.", 409);
+  check(
+    Array.isArray(body.edits) &&
+      body.edits.length > 0 &&
+      body.edits.length <= s.teams.length,
+  );
+  const seen = new Set();
+  const next = body.edits.map((edit) => {
+    check(edit && typeof edit === "object");
+    const team = integer(edit.team, 0, s.teams.length - 1);
+    check(!seen.has(team));
+    seen.add(team);
+    const old = currentSheet(s, team);
+    const version = old?.version ?? 0;
+    check(
+      version === edit.version,
+      `${s.teams[team].name} 답안이 변경되었습니다. 진행석을 새로고침하세요.`,
+      409,
+    );
+    const answers = old
+      ? [...old.answers]
+      : Array.from({ length: 4 }, () => []);
+    answers[index % 4] =
+      Array.isArray(edit.picks) && !edit.picks.length
+        ? []
+        : validatePicks(s, index, edit.picks);
+    return [team, { answers, version: version + 1, nonce: randomUUID() }];
+  });
+  const sheets = (s.sheets[s.game.round] ??= {});
+  for (const [team, sheet] of next) sheets[team] = sheet;
 }
 export function board(s) {
   const g = s.game;
@@ -219,19 +265,28 @@ export function board(s) {
     round: g.round,
     teams: s.teams.map((t) => t.name),
     scores: g.scores,
-    submitted: s.teams.map((_, i) => !!currentSheet(s, i)),
+    submitted: s.teams.map((_, i) => submitted(s, i)),
   };
   if (s.cue) {
     view.cue = s.cue;
     return view;
   }
-  if (s.stage === "reveal")
+  if (["collect", "reveal"].includes(s.stage)) {
+    const index =
+      s.stage === "collect" ? (g.collectIndex ?? roundStart(s)) : g.index;
     Object.assign(view, {
-      index: g.index,
-      prompt: s.questions[g.index].prompt,
-      shown: g.shown,
+      index,
+      prompt: s.questions[index].prompt,
+      choices: s.questions[index].choices,
     });
-  if (s.stage === "collect") view.limit = limit(s);
+    if (s.stage === "collect") view.limit = limit(s);
+    else {
+      view.shown = g.shown;
+      view.teamPicks = s.teams.map(
+        (_, i) => currentSheet(s, i)?.answers[index % 4] ?? [],
+      );
+    }
+  }
   return view;
 }
 function configure(s, b, roster) {
@@ -353,17 +408,23 @@ function manage(d, b, roster, practice) {
       at("collect");
       const sheets = (s.sheets[g.round] ??= {});
       for (let i = 0; i < s.teams.length; i++) {
-        if (sheets[i]) continue;
+        if (submitted(s, i)) continue;
         const answers = s.questions
           .slice(roundStart(s), roundStart(s) + 4)
           .map((q, j) => {
+            const existing = sheets[i]?.answers[j];
+            if (existing?.length) return existing;
             const choices = q.choices.length ? q.choices : exampleChoices;
             return Array.from(
               { length: Math.min(limit(s), choices.length) },
               (_, k) => choices[(i + j + k) % choices.length],
             );
           });
-        sheets[i] = { answers, version: 1, nonce: randomUUID() };
+        sheets[i] = {
+          answers,
+          version: (sheets[i]?.version ?? 0) + 1,
+          nonce: randomUUID(),
+        };
       }
       break;
     }
@@ -447,15 +508,33 @@ function manage(d, b, roster, practice) {
       );
       if (s.stage === "break") g.round++;
       g.index = roundStart(s);
+      g.collectIndex = g.index;
       g.shown = [];
       s.history = [];
       s.slide = null;
       s.stage = "collect";
       break;
+    case "collectQuestion":
+      at("collect");
+      g.collectIndex = roundStart(s) + integer(b.position, 0, 3);
+      break;
+    case "teamPicks":
+      at("collect", "reveal");
+      check(
+        s.stage === "collect" || !g.shown.length,
+        "공개한 정답을 실행 취소한 뒤 팀 답안을 수정하세요.",
+        409,
+      );
+      recordTeamPicks(
+        s,
+        b,
+        s.stage === "collect" ? (g.collectIndex ?? roundStart(s)) : g.index,
+      );
+      break;
     case "lock":
       at("collect");
       check(
-        b.force === true || s.teams.every((_, i) => currentSheet(s, i)),
+        b.force === true || s.teams.every((_, i) => submitted(s, i)),
         "미제출 팀이 있습니다.",
         409,
       );
