@@ -11,7 +11,7 @@ import {
   nonce,
   answerField,
   notify,
-} from "./common.js?v=survey-monitor";
+} from "./common.js?v=team-picks";
 let generation = 0;
 root.innerHTML = title("팔반의 선택", "팀 대표석");
 connect(async (uid) => {
@@ -29,9 +29,11 @@ connect(async (uid) => {
     }
     const draft = read(key);
     const answers = draft?.answers || s.answers;
-    root.innerHTML = `<section class="paper team">${title(s.team + " 대표석 · " + s.round + "라운드", s.version ? "팀 답안 제출 완료" : "우리 팀의 선택", s.version ? "마감 전까지 답안을 수정할 수 있습니다." : s.limit === 1 ? "문제마다 답을 하나씩 골라 함께 제출하세요." : `문제마다 서로 다른 답 ${s.limit}개를 적어 주세요.`)}
+    const submitted = s.submitted ?? !!s.version;
+    root.innerHTML = `<section class="paper team">${title(s.team + " 대표석 · " + s.round + "라운드", submitted ? "팀 답안 제출 완료" : "우리 팀의 선택", submitted ? "마감 전까지 답안을 수정할 수 있습니다." : s.limit === 1 ? "문제마다 답을 하나씩 골라 함께 제출하세요." : `문제마다 서로 다른 답 ${s.limit}개를 적어 주세요.`)}
+   <p>마감 뒤 팀 이름과 답이 전자칠판에 표시됩니다. 학생 이름이나 개인정보는 입력하지 마세요.</p>
    <form>${s.questions.map((q, i) => `<fieldset><legend>${i + 1}. ${esc(q.prompt)}</legend>${Array.from({ length: s.limit }, (_, j) => answerField(q, `q${i}_${j}`, answers[i]?.[j], `${j + 1}번째 답`)).join("")}</fieldset>`).join("")}
-   <button class="primary wide">${s.version ? "수정한 답안 제출" : "네 문제 함께 제출"}</button></form></section>`;
+   <button class="primary wide">${submitted ? "수정한 답안 제출" : "네 문제 함께 제출"}</button></form></section>`;
     const form = $("form");
     const collect = () =>
       s.questions.map((_, i) =>

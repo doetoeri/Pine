@@ -1,4 +1,4 @@
-import { esc } from "./common.js?v=survey-monitor";
+import { esc } from "./common.js?v=team-picks";
 
 export function ruleCard({
   slide,

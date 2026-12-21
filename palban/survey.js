@@ -11,7 +11,7 @@ import {
   nonce,
   pad,
   notify,
-} from "./common.js?v=survey-monitor";
+} from "./common.js?v=team-picks";
 root.innerHTML = `<section class="paper intro">${title("2026 송년특집 · 1학년 8반", "학급조사")}<p>접수 상태 확인 중…</p></section>`;
 connect(async (uid) => {
   const s = await api("survey");

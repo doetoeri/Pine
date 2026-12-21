@@ -636,3 +636,25 @@ details[open] > :not(summary) {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+
+.question-switch {
+  margin-top: 0.5rem;
+}
+.question-switch button[aria-pressed="true"] {
+  color: white;
+  background: #215bc4;
+  border-color: #215bc4;
+}
+.team-entry {
+  min-width: 0;
+  margin: 0;
+  padding-block: 0.65rem;
+  border-bottom: 1px solid #dbe2f1;
+}
+.team-entry legend {
+  margin-bottom: 0.35rem;
+}
+.team-entry .row > label {
+  flex: 1;
+  min-width: 0;
+}

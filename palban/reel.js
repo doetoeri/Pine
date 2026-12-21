@@ -13,11 +13,27 @@ const base = {
   scores: [45, 65, 50, 60, 40, 55],
   submitted: teams.map(() => false),
 };
+const options = [
+  "늦잠 자기",
+  "친구와 놀기",
+  "영화 보기",
+  "맛있는 거 먹기",
+  "운동하기",
+];
 const question = {
   ...base,
   stage: "reveal",
   index: 4,
   prompt: "시험이 끝난 뒤 가장 하고 싶은 일은?",
+  choices: options,
+  teamPicks: [
+    [options[0], options[1]],
+    [options[1], options[4]],
+    [options[0], options[3]],
+    [options[2], options[4]],
+    [options[2], options[3]],
+    [options[0], options[1]],
+  ],
   shown: [],
 };
 const first = {
@@ -36,15 +52,21 @@ const second = {
   winners: [0, 1, 5],
   points: 6,
 };
+const collectView = {
+  ...base,
+  stage: "collect",
+  limit: 2,
+  index: 4,
+  prompt: question.prompt,
+  choices: options,
+};
 const sample = [
   [0, { ...base, stage: "ready", round: 1 }],
-  [3.65, { ...base, stage: "collect", limit: 2 }],
+  [3.65, collectView],
   ...[1, 4, 0, 3, 5, 2].map((_, i, order) => [
     6.05 + i * 0.32,
     {
-      ...base,
-      stage: "collect",
-      limit: 2,
+      ...collectView,
       submitted: teams.map((_, j) => order.indexOf(j) <= i),
     },
   ]),
