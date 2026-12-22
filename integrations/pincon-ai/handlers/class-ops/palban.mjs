@@ -56,7 +56,7 @@ export function eventStore(db, eventId, options = {}) {
     if (
       !view.cue &&
       ["collect", "reveal"].includes(view.stage) &&
-      !Array.isArray(view.choices)
+      !view.perQuestion
     ) {
       const setup = await ref.doc("setup").get();
       if (setup.exists)

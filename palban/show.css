@@ -637,13 +637,14 @@ details[open] > :not(summary) {
   font-variant-numeric: tabular-nums;
 }
 
-.question-switch {
-  margin-top: 0.5rem;
+.team-answer-grid {
+  display: grid;
+  gap: 0.65rem 1rem;
 }
-.question-switch button[aria-pressed="true"] {
-  color: white;
-  background: #215bc4;
-  border-color: #215bc4;
+@media (min-width: 640px) {
+  .team-answer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .team-entry {
   min-width: 0;

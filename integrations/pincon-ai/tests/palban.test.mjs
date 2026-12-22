@@ -54,34 +54,9 @@ async function play(call) {
   await admin("slide", { slide: null });
   for (let round = 1; round <= 3; round++) {
     await admin("collect");
-    const answer = (i, version = 0) =>
-      call(roster[i], {
-        action: "answer",
-        edition: s.edition,
-        round,
-        version,
-        nonce: round + "x" + i + "x" + version,
-        answers: s.questions
-          .slice((round - 1) * 4, round * 4)
-          .map((q) =>
-            q.choices.length
-              ? q.choices.slice(0, round === 2 ? 2 : 1)
-              : round === 2
-                ? ["경연 공개 답안", "기타"]
-                : ["경연 공개 답안"],
-          ),
-      });
-    await assert.rejects(answer(6), { status: 403 });
-    await Promise.all(Array.from({ length: 6 }, (_, i) => answer(i)));
-    await answer(0, 1);
-    await assert.rejects(answer(0), { status: 409 });
-    assert.equal((await board()).submitted.filter(Boolean).length, 6);
-    assert.doesNotMatch(
-      JSON.stringify(await board()),
-      /가상 비공개|경연 공개 답안/,
-    );
-    await admin("lock");
-    await assert.rejects(answer(0, 2), { status: 409 });
+    await assert.rejects(call(roster[0], { action: "answer" }), {
+      status: 403,
+    });
     const game = structuredClone(s.game);
     for (const kind of ["title", "round", "standings"]) {
       await admin("cue", { kind });
@@ -99,7 +74,33 @@ async function play(call) {
     );
     for (let j = 0; j < 4; j++) {
       const i = (round - 1) * 4 + j;
+      const collecting = await board();
+      assert.equal(collecting.stage, "collect");
+      assert.equal(collecting.index, i);
+      assert.equal(collecting.teamPicks, undefined);
+      assert.doesNotMatch(
+        JSON.stringify(collecting),
+        /가상 비공개|경연 공개 답안/,
+      );
+      const q = s.questions[i];
+      const count = round === 2 ? 2 : 1;
+      const picks = (
+        q.choices.length ? q.choices : ["경연 공개 답안", "기타"]
+      ).slice(0, count);
+      await admin("lock", {
+        index: i,
+        edits: s.teams.map((_, team) => ({
+          team,
+          version: s.sheets[round]?.[team]?.version ?? 0,
+          picks,
+        })),
+      });
       const before = await board();
+      assert.equal(before.stage, "reveal");
+      assert.deepEqual(
+        before.teamPicks,
+        s.teams.map(() => picks),
+      );
       assert.equal(before.shown.length, 0);
       assert.equal(before.index, i);
       for (const row of s.rows[i].ranked) {
@@ -122,7 +123,7 @@ async function play(call) {
   await admin("undo");
   assert.equal((await board()).scores[0], 150);
 }
-test("33 surveys, six representatives, 12 questions, private projection and recovery", async () => {
+test("33 surveys, six teams, 12 questions, private projection and recovery", async () => {
   let d = initial();
   await play(async (actor, b) => {
     const copy = structuredClone(d);
@@ -271,7 +272,7 @@ test(
           nonce: "old-team-form",
           answers: valid(defaults.questions.slice(0, 4)).map((v) => [v]),
         }),
-        { status: 409 },
+        { status: 403 },
       );
     } finally {
       await db.terminate();
@@ -370,18 +371,18 @@ test(
           { action: "collect", rev: mock.rev },
           roster,
         );
-        mock = await practice(
-          sender,
-          { action: "practiceTeams", rev: mock.rev },
-          roster,
-        );
-        assert.equal(Object.keys(mock.sheets[round]).length, 6);
-        mock = await practice(
-          sender,
-          { action: "lock", rev: mock.rev },
-          roster,
-        );
         for (let j = 0; j < 4; j++) {
+          mock = await practice(
+            sender,
+            { action: "practiceTeams", rev: mock.rev },
+            roster,
+          );
+          assert.equal(Object.keys(mock.sheets[round]).length, 6);
+          mock = await practice(
+            sender,
+            { action: "lock", rev: mock.rev, index: mock.game.index },
+            roster,
+          );
           mock = await practice(
             sender,
             { action: "reveal", rev: mock.rev },
@@ -406,74 +407,62 @@ test(
   },
 );
 
-test("operator selects board questions and enters answers before public scoring", () => {
+test("only the host can confirm the current question, with its scores and private picks kept in order", () => {
   const d = initial();
   const options = { practice: true };
   const admin = (action, fields = {}) =>
     operate(d, host, { action, rev: d.setup.rev, ...fields }, roster, options);
   const board = () => operate(d, null, { action: "board" });
   admin("practiceSurvey");
-  admin("teams", {
-    teams: d.setup.teams.map((team, i) => ({ ...team, uid: roster[i].uid })),
-  });
   admin("collect");
 
-  admin("collectQuestion", { position: 3 });
-  assert.equal(board().prompt, d.setup.questions[3].prompt);
-  assert.deepEqual(board().choices, []);
-  const privatePick = "이 팀만 고른 답";
-  const edit = {
-    index: 3,
-    edits: [{ team: 0, version: 0, picks: [privatePick] }],
-  };
-  assert.throws(
-    () =>
-      operate(
-        d,
-        roster[0],
-        { action: "teamPicks", rev: d.setup.rev, ...edit },
-        roster,
-        options,
-      ),
-    { status: 403 },
-  );
-  admin("teamPicks", edit);
-  assert.equal(board().submitted[0], false);
-  assert.equal(board().teamPicks, undefined);
-  assert.ok(!JSON.stringify(board()).includes(privatePick));
-  const own = operate(d, roster[0], { action: "team" });
-  assert.deepEqual(own.answers[3], [privatePick]);
-  assert.equal(own.submitted, false);
-
-  admin("collectQuestion", { position: 0 });
-  assert.deepEqual(board().choices, d.setup.questions[0].choices);
-  assert.throws(() => admin("teamPicks", edit), { status: 409 });
-  assert.throws(() => admin("lock"), { status: 409 });
-  admin("lock", { force: true });
-  assert.equal(board().index, 0);
-  assert.deepEqual(board().shown, []);
-  assert.ok(!JSON.stringify(board()).includes(privatePick));
-  const correct = admin("admin").rows[0].ranked[0];
-  const select = (version) => ({
-    index: 0,
-    edits: [{ team: 0, version, picks: [correct.name] }],
+  const correct = admin("admin").rows[0].ranked[0].name;
+  const edits = [{ team: 0, version: 0, picks: [correct] }];
+  for (const action of ["answer", "teamPicks", "lock"]) {
+    assert.throws(
+      () =>
+        operate(
+          d,
+          roster[0],
+          { action, rev: d.setup.rev, index: 0, edits, force: true },
+          roster,
+          options,
+        ),
+      { status: 403 },
+    );
+  }
+  assert.throws(() => admin("next", { skip: true }), { status: 409 });
+  assert.throws(() => admin("lock", { index: 1, edits, force: true }), {
+    status: 409,
   });
-  assert.throws(() => admin("teamPicks", select(0)), { status: 409 });
-  admin("teamPicks", select(1));
-  assert.deepEqual(board().teamPicks[0], [correct.name]);
+  assert.throws(() => admin("lock", { index: 0, edits }), { status: 409 });
+  assert.deepEqual(d.setup.sheets, {});
+  assert.equal(board().teamPicks, undefined);
+  assert.deepEqual(board().choices, d.setup.questions[0].choices);
+
+  admin("lock", { index: 0, edits, force: true });
+  assert.deepEqual(board().teamPicks, [[correct], [], [], [], [], []]);
   assert.deepEqual(board().shown, []);
+  assert.throws(() => admin("lock", { index: 0, edits, force: true }), {
+    status: 409,
+  });
   admin("reveal");
   assert.deepEqual(board().shown[0].winners, [0]);
   assert.equal(board().scores[0], 10);
-  assert.throws(() => admin("teamPicks", select(2)), { status: 409 });
+  const remove = { index: 0, edits: [{ team: 0, version: 1, picks: [] }] };
+  assert.throws(() => admin("teamPicks", remove), { status: 409 });
   admin("undo");
-  assert.equal(board().scores[0], 0);
-  admin("teamPicks", { index: 0, edits: [{ team: 0, version: 2, picks: [] }] });
-  assert.deepEqual(board().teamPicks[0], []);
+  admin("teamPicks", remove);
   admin("reveal");
   assert.equal(board().scores[0], 0);
-  for (let i = 0; i < 3; i++) admin("next", { skip: true });
-  assert.deepEqual(board().teamPicks[0], [privatePick]);
+  admin("next", { skip: true });
+  assert.equal(board().stage, "collect");
+  assert.equal(board().index, 1);
+  assert.equal(board().teamPicks, undefined);
+  assert.equal(board().submitted.filter(Boolean).length, 0);
+  admin("undo");
+  assert.equal(board().stage, "reveal");
+  assert.equal(board().index, 0);
 });
 
 test(

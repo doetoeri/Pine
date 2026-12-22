@@ -11,8 +11,8 @@ import {
   nonce,
   path,
   practice,
-} from "./common.js?v=team-picks";
-import { ruleCard } from "./rules.js?v=team-picks";
+} from "./common.js?v=host-answers";
+import { ruleCard } from "./rules.js?v=host-answers";
 let state,
   busy = false;
 const stages = {
@@ -41,9 +41,8 @@ function setup(s) {
   let html = "";
   if (["ready", "survey", "review", "break"].includes(s.stage)) {
     html += detail(
-      "팀 대표 지정",
-      `<form id="teams"><p>각 팀 대표를 8반 출석번호로 지정하세요. 라운드 사이에 교체할 수 있습니다.</p>
-   ${s.teams.map((t, i) => `<div class="pair"><input aria-label="${i + 1}팀 이름" maxlength="10" name="t${i}" value="${esc(t.name)}" required><select aria-label="${i + 1}팀 대표" name="u${i}"><option value="">미지정</option>${options(s.roster, t.uid)}</select></div>`).join("")}<button>대표 저장</button></form>`,
+      "팀 이름 설정",
+      `<form id="teams">${s.teams.map((t, i) => `<label>${i + 1}팀<input maxlength="10" name="t${i}" value="${esc(t.name)}" required></label>`).join("")}<button>팀 이름 저장</button></form>`,
     );
   }
   if (s.stage === "ready")
@@ -87,16 +86,13 @@ function review(s) {
       )
     : "";
 }
-const roundStart = (s) => (s.game.round - 1) * 4;
-const displayIndex = (s) =>
-  s.stage === "collect" ? (s.game.collectIndex ?? roundStart(s)) : s.game.index;
 const teamSheet = (s, team) => s.sheets[s.game.round]?.[team];
 const teamSubmitted = (s, team) =>
-  teamSheet(s, team)?.answers?.length === 4 &&
-  teamSheet(s, team).answers.every((picks) => picks.length > 0);
-const picksPerTeam = (s) =>
-  s.mode === "votes" ? 1 : s.scale[s.game.round - 1].limit;
-
+  !!teamSheet(s, team)?.answers[s.game.index % 4]?.length;
+function picksPerTeam(s) {
+  const limit = s.mode === "votes" ? 1 : s.scale[s.game.round - 1].limit;
+  return Math.min(limit, s.questions[s.game.index].choices.length || limit);
+}
 function teamEntry(s, index) {
   const question = s.questions[index];
   const locked = s.stage === "reveal" && s.game.shown.length > 0;
@@ -112,12 +108,11 @@ function teamEntry(s, index) {
           .join(""),
     );
   }
-  return detail(
-    "팀별 답안 입력·정정",
-    `<form id="teamPicks">
-    <p>문항 ${index + 1} · ${esc(question.prompt)}. 답을 모두 비우면 해당 팀의 이 문항 답안을 지웁니다.</p>
+  const collecting = s.stage === "collect";
+  const form = `<form id="teamPicks">
+    <p>${collecting ? "각 팀에 답을 받고 이 문제만 마감하세요. 답을 내지 않은 팀은 비워 두세요." : "답을 모두 비우면 해당 팀의 이 문항 답안을 지웁니다."}</p>
     <p>팀 이름과 답안이 마감 뒤 전자칠판에 표시됩니다. 학생 이름이나 개인정보는 입력하지 마세요.</p>
-    ${s.teams
+    <div class="team-answer-grid">${s.teams
       .map((team, i) => {
         const picks = teamSheet(s, i)?.answers[index % 4] || [];
         return `<fieldset class="team-entry"><legend>${esc(team.name)}</legend><div class="row">${Array.from(
@@ -126,10 +121,10 @@ function teamEntry(s, index) {
             `<label><span>답 ${j + 1}</span>${answerField(question, `pick-${i}-${j}`, picks[j], "답 입력", false)}</label>`,
         ).join("")}</div></fieldset>`;
       })
-      .join("")}
-    <button class="primary">팀 답안 저장</button>
-  </form>`,
-  );
+      .join("")}</div>
+    <button class="primary">${collecting ? "이 문제 답안 확정 · 마감" : "팀 답안 정정 저장"}</button>
+  </form>`;
+  return collecting ? form : detail("팀별 답안 정정", form);
 }
 
 function progress(s) {
@@ -161,26 +156,10 @@ function progress(s) {
   const scores = `<div class="mini">${teams.map((t, i) => `<button data-do="score" data-i="${i}" ${stage === "collect" ? "disabled" : ""}>${esc(t.name)} <b>${g.scores[i]}점</b></button>`).join("")}</div>`;
   let main = "";
   if (stage === "collect") {
-    const index = displayIndex(s);
-    main = `<h2>${g.round}라운드 · ${count} / 6팀 제출</h2>
-      <div class="team-status">${teams.map((t, i) => `<span>${esc(t.name)}　${teamSubmitted(s, i) ? "완료" : teamSheet(s, i)?.answers.some((p) => p.length) ? "일부 입력" : "대기"}</span>`).join("")}</div>
-      <div><b>전자칠판에 표시할 문제</b>
-      <div class="production question-switch">${Array.from(
-        { length: 4 },
-        (_, position) => {
-          const selected = roundStart(s) + position === index;
-          return button(
-            "collectQuestion",
-            `${roundStart(s) + position + 1}번`,
-            selected,
-            `data-position="${position}" aria-pressed="${selected}"`,
-          );
-        },
-      ).join("")}</div></div>
-      <p>${index + 1}. ${esc(s.questions[index].prompt)}</p>
-      ${teamEntry(s, index)}${button("lock", "답안 마감 · 정답판 열기", true)}`;
+    main = `<h2 class="question-heading" tabindex="-1">${g.index + 1}. ${esc(s.questions[g.index].prompt)}</h2>`;
     if (practice && count < 6)
-      main += button("practiceTeams", "미제출 팀에 가상 답안 채우기");
+      main += button("practiceTeams", "이 문제 가상 답안 채우기");
+    main += teamEntry(s, g.index);
   } else if (stage === "reveal") {
     const rows = s.rows[g.index].ranked,
       next = rows[g.shown.length];
@@ -190,7 +169,7 @@ function progress(s) {
         : g.index % 4 === 3
           ? "라운드 종료"
           : "다음 문제";
-    main = `<h2>${g.index + 1}. ${esc(s.questions[g.index].prompt)}</h2>
+    main = `<h2 class="question-heading" tabindex="-1">${g.index + 1}. ${esc(s.questions[g.index].prompt)}</h2>
      ${next ? button("reveal", `${next.rank}위　${esc(next.name)} · ${next.n}표 공개`, true) : "<p>남은 공개 답이 없습니다.</p>"}
      ${button("next", label, !next)}
      ${teamEntry(s, g.index)}`;
@@ -201,7 +180,9 @@ function progress(s) {
     main +
     scores +
     (stage === "collect"
-      ? ""
+      ? s.undo
+        ? button("undo", "실행 취소")
+        : ""
       : `<small>팀을 누르면 점수를 수정합니다.</small>${button("undo", "실행 취소", false, s.undo ? "" : "disabled")}`)
   );
 }
@@ -301,7 +282,7 @@ function draw(s) {
  <section class="paper console">${slides(s)}${s.slide === null && !s.cue ? progress(s) : ""}${button("admin", "새로고침")}</section>
  <section id="surveyMonitor">${surveyMonitor(s, open)}</section>
  ${s.stage === "review" ? review(s) : ""}${setup(s)}
- ${detail("초기화", `<p>응답, 제출 기록, 점수와 진행 백업을 삭제하고 조사 준비 상태로 돌아갑니다. 저장된 문항, 팀 대표, 배점은 유지됩니다.</p>${button("resetSurvey", "조사 기록 초기화")}${s.stage === "ready" ? `<p>저장된 질문과 보기를 처음 제공된 후보 문항으로 바꿉니다.</p>${button("defaultQuestions", "기본 후보 문항으로 되돌리기")}` : ""}`)}
+ ${detail("초기화", `<p>응답, 제출 기록, 점수와 진행 백업을 삭제하고 조사 준비 상태로 돌아갑니다. 저장된 문항, 팀 이름, 배점은 유지됩니다.</p>${button("resetSurvey", "조사 기록 초기화")}${s.stage === "ready" ? `<p>저장된 질문과 보기를 처음 제공된 후보 문항으로 바꿉니다.</p>${button("defaultQuestions", "기본 후보 문항으로 되돌리기")}` : ""}`)}
  ${detail("진행 상태 백업", `<p>현재 설정과 진행 상태를 서버에 한 번 저장합니다. 백업 뒤 새 답안이 들어오면 복구가 제한됩니다.</p>${button("checkpoint", "현재 상태 저장")}${s.checkpoint ? `<p>${esc(new Date(s.checkpoint).toLocaleString("ko-KR"))}</p>${button("restore", "저장 시점으로 복구")}` : ""}`)}
  `;
 }
@@ -345,14 +326,16 @@ function send(el, action, params = {}) {
         );
         return;
       }
-      const entryOpen = $("#teamPicks")?.closest("details").open;
+      const entryOpen = $("#teamPicks")?.closest("details")?.open;
       draw(result);
       if (
         entryOpen &&
-        ["collectQuestion", "teamPicks"].includes(action) &&
-        $("#teamPicks")
+        action === "teamPicks" &&
+        $("#teamPicks")?.closest("details")
       )
         $("#teamPicks").closest("details").open = true;
+      if (["collect", "lock", "next", "undo"].includes(action))
+        $(".question-heading")?.focus();
       if (["resetSurvey", "defaultQuestions", "questions"].includes(action))
         $("#questions").closest("details").open = true;
       notify(
@@ -380,10 +363,6 @@ root.onclick = (e) => {
     !confirm("아직 저장하지 않은 팀 답안이 있습니다. 변경을 버리고 진행할까요?")
   )
     return;
-  if (a === "collectQuestion") {
-    if (Number(el.dataset.position) === displayIndex(s) % 4) return;
-    p.position = Number(el.dataset.position);
-  }
   if (a === "remindSurvey") {
     const target = s.missing.find((person) => person.uid === el.dataset.uid);
     if (el.dataset.uid && !target)
@@ -432,10 +411,6 @@ root.onclick = (e) => {
     !confirm(el.textContent + "을 진행할까요?")
   )
     return;
-  if (a === "lock" && s.teams.some((_, i) => !teamSubmitted(s, i))) {
-    if (!confirm("미제출 팀이 있습니다. 그대로 마감할까요?")) return;
-    p.force = true;
-  }
   if (a === "reveal" && s.mode === "votes") {
     const id = prompt(
       "가장 먼저 맞힌 팀의 순서를 입력하세요.\n" +
@@ -470,24 +445,36 @@ root.onsubmit = (e) => {
     p = {};
   let action = form.id;
   if (action === "teamPicks") {
-    p.index = displayIndex(s);
-    p.edits = s.teams.flatMap((_, team) => {
+    p.index = s.game.index;
+    p.edits = [];
+    let unanswered = 0;
+    const count = picksPerTeam(s);
+    for (const [team, info] of s.teams.entries()) {
       const saved = teamSheet(s, team);
       const previous = saved?.answers[p.index % 4] || [];
-      const picks = Array.from({ length: picksPerTeam(s) }, (_, j) =>
+      const picks = Array.from({ length: count }, (_, j) =>
         val(`pick-${team}-${j}`).trim(),
       ).filter(Boolean);
-      return JSON.stringify(previous) === JSON.stringify(picks)
-        ? []
-        : [{ team, version: saved?.version ?? 0, picks }];
-    });
-    if (!p.edits.length) return notify("변경된 팀 답안이 없습니다.");
+      if (picks.length && picks.length !== count)
+        return notify(
+          `${info.name} 답안을 ${count}개 입력하거나 모두 비워 주세요.`,
+        );
+      if (!picks.length) unanswered++;
+      if (JSON.stringify(previous) !== JSON.stringify(picks))
+        p.edits.push({ team, version: saved?.version ?? 0, picks });
+    }
+    if (s.stage === "collect") {
+      action = "lock";
+      if (
+        unanswered &&
+        !confirm(`답안이 없는 ${unanswered}팀을 빼고 이 문제를 마감할까요?`)
+      )
+        return;
+      p.force = unanswered > 0;
+    } else if (!p.edits.length) return notify("변경된 팀 답안이 없습니다.");
   }
   if (action === "teams")
-    p.teams = s.teams.map((_, i) => ({
-      name: val("t" + i),
-      uid: val("u" + i),
-    }));
+    p.teams = s.teams.map((_, i) => ({ name: val("t" + i) }));
   if (action === "questions")
     p.questions = s.questions.map((_, i) => ({
       prompt: val("q" + i),
@@ -538,7 +525,8 @@ connect(async () => {
           JSON.stringify(next.missing) !== JSON.stringify(prev.missing) ||
           JSON.stringify(next.sheets) !== JSON.stringify(prev.sheets))
       ) {
-        if (!$("details[open][data-panel='']")) draw(next);
+        if (!$("details[open][data-panel='']") && !$("#teamPicks[data-dirty]"))
+          draw(next);
         else if (next.rev === prev.rev && next.stage === "survey") {
           state = next;
           const count = $("#surveyCount");
