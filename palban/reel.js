@@ -80,6 +80,19 @@ const sample = [
   [
     21.4,
     {
+      stage: "collect",
+      round: 3,
+      teams,
+      submitted: base.submitted,
+      prompt: question.prompt,
+      choices: options,
+      index: 8,
+      limit: 1,
+    },
+  ],
+  [
+    25.8,
+    {
       ...base,
       stage: "final",
       round: 3,
@@ -88,4 +101,4 @@ const sample = [
   ],
 ];
 export const reel = sample.map(([time, view]) => ({ time, view }));
-export const runtime = 28;
+export const runtime = 32;

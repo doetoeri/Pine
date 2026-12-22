@@ -178,6 +178,9 @@ function progress(s) {
   return (
     status +
     main +
+    (g.round >= 3 && stage !== "final"
+      ? "<small>팀별 점수는 최종 발표 전까지 진행석에서만 표시됩니다.</small>"
+      : "") +
     scores +
     (stage === "collect"
       ? s.undo
@@ -197,12 +200,17 @@ function slides(s) {
   };
   const insert = (kind, label) =>
     button("cue", label, false, `data-kind="${kind}"`);
-  if (s.cue)
-    return `<div class="onair"><span>전자칠판 송출 중</span><b>${inserts[s.cue.kind]}</b></div><div class="row">${insert(s.cue.kind, "다시 재생")}${insert("off", "진행 화면 복귀")}</div>`;
+  const hideStandings = s.game.round >= 3 && s.stage !== "final";
+  if (s.cue) {
+    const kind =
+      hideStandings && s.cue.kind === "standings" ? "round" : s.cue.kind;
+    return `<div class="onair"><span>전자칠판 송출 중</span><b>${inserts[kind]}</b></div><div class="row">${insert(kind, "다시 재생")}${insert("off", "진행 화면 복귀")}</div>`;
+  }
   if (n === null)
     return `<div class="production">${control(0, "게임 규칙 설명")}${Object.entries(
       inserts,
     )
+      .filter(([id]) => id !== "standings" || !hideStandings)
       .map(([id, label]) => insert(id, label))
       .join("")}</div>`;
   const rules = {

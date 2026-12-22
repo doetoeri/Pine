@@ -254,6 +254,7 @@ function collect(s, reset, entering) {
   ${strip("ROUND " + pad(s.round), s.prompt ? `제 ${s.index + 1} 문항 · 답안 접수` : "답안 접수")}
   <h1 class="prompt" data-fit>${esc(s.prompt || (s.limit === 1 ? "가장 많은 선택은?" : "우리 반의 선택은?"))}</h1>
   ${choices(s)}
+  ${s.round === 3 ? '<p class="score-privacy-note">팀 점수는 최종 발표에서 공개</p>' : ""}
   <p class="collect-hint">팀의 답을 사회자에게 알려 주세요 <i></i> 문제당 ${s.limit}개</p>
   <div id="lamps">${s.teams.map((v, i) => `<div style="--team:${colors[i]};--i:${i}">${name(v)}<b></b></div>`).join("")}</div>
   <div class="completion"><strong></strong> / 6팀 입력</div></div>`;
@@ -266,30 +267,48 @@ function collect(s, reset, entering) {
     }
   });
   $(".completion strong").textContent = s.submitted.filter(Boolean).length;
-  if (entering) roundCard(s, false);
-  else if (
+  if (entering) {
+    roundCard(s, false);
+    if (s.round === 3) hideScoreMotion(s.teams.length);
+  } else if (
     !reset &&
     previous?.submitted?.filter(Boolean).length <
       s.submitted.filter(Boolean).length
   )
     sound("submit");
 }
+function hideScoreMotion(teamCount) {
+  frame.insertAdjacentHTML(
+    "beforeend",
+    `<div class="score-curtain" aria-hidden="true">
+    <div class="score-curtain-cells">${Array.from(
+      { length: teamCount },
+      (_, i) => `<div style="--cell:${i}"><span>—</span><i></i></div>`,
+    ).join("")}</div>
+    <strong>팀 점수 비공개</strong>
+  </div>`,
+  );
+}
+const showTeamScores = (s) =>
+  (s.round < 3 || s.stage === "final") && Array.isArray(s.scores);
 function scores(s, reset, last) {
+  const visible = showTeamScores(s);
   const sameTeams = JSON.stringify(previous?.teams) === JSON.stringify(s.teams);
   if (reset)
     rail.innerHTML = s.teams
       .map(
         (team, i) =>
-          `<div style="--team:${colors[i]}">${name(team)}<strong id="score${i}"></strong><em></em></div>`,
+          `<div style="--team:${colors[i]}">${name(team)}${visible ? `<strong id="score${i}"></strong><em></em>` : ""}</div>`,
       )
       .join("");
+  if (!visible) return;
   s.scores.forEach((score, i) => {
     const slot = $("#score" + i),
       cell = slot.parentElement,
-      old = sameTeams ? previous.scores[i] : score;
+      old = sameTeams ? (previous?.scores?.[i] ?? score) : score;
     if (!reset && old === score && !last) return;
     cell.classList.remove("gain");
-    if (last && last.winners.includes(i) && score > old) {
+    if (last?.winners?.includes(i) && score > old) {
       cell.querySelector("em").textContent = "+" + last.points;
       void cell.offsetWidth;
       cell.classList.add("gain");
@@ -310,8 +329,8 @@ function teamPicks(s, reset) {
     cell.querySelector(".on-air-picks")?.remove();
     if (!Array.isArray(s.teamPicks)) continue;
     const picks = s.teamPicks[i] || [];
-    cell.querySelector("strong").insertAdjacentHTML(
-      "beforebegin",
+    cell.querySelector(".name").insertAdjacentHTML(
+      "afterend",
       `<ul class="on-air-picks" aria-label="${esc(s.teams[i])} 선택">${
         picks.length
           ? picks
@@ -342,7 +361,10 @@ function question(s, reset, last) {
     sound("question");
     return;
   }
-  const winners = result.winners.map((i) => s.teams[i]).join(" · ");
+  const visible = showTeamScores(s);
+  const winners = visible
+    ? (result.winners ?? []).map((i) => s.teams[i]).join(" · ")
+    : "";
   const tie = s.shown.filter((v) => v.rank === result.rank).length > 1;
   const pct = result.ballots ? (result.n * 100) / result.ballots : null;
   $("#answers").innerHTML = `<div class="tally ${last ? "unfold" : ""}">
@@ -350,7 +372,7 @@ function question(s, reset, last) {
    <strong class="result ${result.name.length > 10 ? "long" : ""}" data-fit>${esc(result.name)}</strong>
    <div class="share">${pct === null ? "" : '<div><b id="percent"></b>%</div>'}<span><b id="votes"></b>표</span></div>
    <div class="meter" style="--amount:${pct || 0}%"></div></div>
-   <div class="win">${winners ? `<span data-fit>${esc(winners)}</span><b>+${result.points}점</b>` : "맞힌 팀 없음"}</div>
+   ${visible ? `<div class="win">${winners ? `<span data-fit>${esc(winners)}</span><b>+${result.points}점</b>` : "맞힌 팀 없음"}</div>` : ""}
    <div class="trail">${s.shown
      .slice(-4, -1)
      .map((a) => `<span><b>${a.rank}위</b> ${esc(a.name)}　${a.n}표</span>`)
@@ -361,6 +383,10 @@ function question(s, reset, last) {
     count($("#percent"), last ? 0 : pct, pct, 580, 750, (n) => n.toFixed(1));
 }
 function ranking(s) {
+  if (!showTeamScores(s)) {
+    roundCard(s, true);
+    return;
+  }
   const final = s.stage === "final";
   const rows = s.teams
     .map((text, i) => ({ text, i, score: s.scores[i] }))
@@ -417,8 +443,12 @@ function ranking(s) {
   sound("ranking", delays.slice().reverse());
 }
 function draw(s, replay = false) {
+  const cue =
+    s.cue?.kind === "standings" && s.round >= 3 && s.stage !== "final"
+      ? "round"
+      : s.cue?.kind;
   const kind =
-    s.cue?.kind ||
+    cue ||
     (s.rules
       ? "rules"
       : s.stage === "reveal"
@@ -435,6 +465,7 @@ function draw(s, replay = false) {
     s.index,
     s.cue?.id,
     s.rules?.slide,
+    showTeamScores(s),
     JSON.stringify(s.teams),
   ].join("/");
   const reset = key !== next || replay;
@@ -459,7 +490,13 @@ function draw(s, replay = false) {
     stopSound();
     body.dataset.scene = kind;
     body.dataset.final = String(kind === "standings" && s.stage === "final");
-    rail.hidden = !["collect", "question"].includes(kind);
+    rail.hidden =
+      !(showTeamScores(s) && kind === "collect") &&
+      !(
+        kind === "question" &&
+        (showTeamScores(s) || Array.isArray(s.teamPicks))
+      );
+    rail.classList.toggle("without-scores", !showTeamScores(s));
     frame.classList.toggle("opening-round", !!newRound);
   }
   if (
@@ -473,6 +510,7 @@ function draw(s, replay = false) {
     teamPicks(s, reset);
   } else {
     rail.classList.remove("has-picks");
+    if (reset) rail.replaceChildren();
   }
   switch (kind) {
     case "collect":
@@ -488,7 +526,10 @@ function draw(s, replay = false) {
       if (reset) roundCard(s, true);
       break;
     case "standings":
-      if (reset || JSON.stringify(previous.scores) !== JSON.stringify(s.scores))
+      if (
+        reset ||
+        JSON.stringify(previous?.scores) !== JSON.stringify(s.scores)
+      )
         ranking(s);
       break;
     case "rules":
@@ -521,7 +562,7 @@ function receive(s) {
   }
 }
 async function runReel() {
-  const { reel, runtime } = await import("./reel.js?v=team-picks");
+  const { reel, runtime } = await import("./reel.js?v=hidden-scores");
   clearTimeout(reelTimer);
   const start = performance.now();
   key = "";

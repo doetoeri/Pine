@@ -59,12 +59,17 @@ async function play(call) {
     });
     const game = structuredClone(s.game);
     for (const kind of ["title", "round", "standings"]) {
+      if (round === 3 && kind === "standings") {
+        await assert.rejects(admin("cue", { kind }), { status: 409 });
+        continue;
+      }
       await admin("cue", { kind });
       const cast = await board();
       assert.equal(cast.cue.kind, kind);
       assert.equal(cast.prompt, undefined);
       assert.equal(cast.shown, undefined);
       assert.equal(cast.sheets, undefined);
+      if (round === 3) assert.equal(cast.scores, undefined);
     }
     await admin("cue", { kind: null });
     assert.deepEqual(s.game, game);
@@ -78,6 +83,7 @@ async function play(call) {
       assert.equal(collecting.stage, "collect");
       assert.equal(collecting.index, i);
       assert.equal(collecting.teamPicks, undefined);
+      assert.equal(Array.isArray(collecting.scores), round < 3);
       assert.doesNotMatch(
         JSON.stringify(collecting),
         /가상 비공개|경연 공개 답안/,
@@ -108,20 +114,28 @@ async function play(call) {
         const shown = (await board()).shown.at(-1);
         assert.equal(shown.name, row.name);
         assert.equal(shown.ballots, 33);
+        if (round === 3) {
+          assert.equal(shown.points, undefined);
+          assert.equal(shown.winners, undefined);
+          assert.equal((await board()).scores, undefined);
+        }
       }
       assert.ok(!JSON.stringify(await board()).includes("가상 비공개"));
       await admin("next");
     }
   }
-  assert.equal((await board()).stage, "final");
-  assert.deepEqual(s.game.scores, Array(6).fill(150));
+  const final = await board();
+  assert.equal(final.stage, "final");
+  assert.deepEqual(final.scores, Array(6).fill(150));
+  assert.deepEqual(s.game.scores, final.scores);
   await admin("checkpoint");
   await admin("score", { team: 0, score: 345 });
+  assert.equal((await board()).scores[0], 345);
   await admin("restore", { confirm: true });
-  assert.equal((await board()).scores[0], 150);
+  assert.equal(s.game.scores[0], 150);
   await admin("score", { team: 0, score: 300 });
   await admin("undo");
-  assert.equal((await board()).scores[0], 150);
+  assert.equal(s.game.scores[0], 150);
 }
 test("33 surveys, six teams, 12 questions, private projection and recovery", async () => {
   let d = initial();
@@ -509,6 +523,38 @@ test(
       assert.deepEqual(streamed.view.choices, seeded.questions[0].choices);
       assert.equal(streamed.view.teamPicks, undefined);
       assert.equal(streamed.view.rows, undefined);
+      const cachedDoc = db.doc(`palbanEvents2026/${id}/parts/board`);
+      const oldBoard = {
+        stage: "reveal",
+        round: 3,
+        perQuestion: true,
+        choices: [],
+        teams: ["1팀", "2팀"],
+        scores: [91, 72],
+        shown: [
+          {
+            name: "가상 응답",
+            rank: 1,
+            n: 24,
+            ballots: 33,
+            points: 20,
+            winners: [0],
+          },
+        ],
+      };
+      const hidden = read("reveal");
+      await cachedDoc.set({ json: JSON.stringify(oldBoard) });
+      const projected = await hidden;
+      assert.deepEqual(projected, await boardStore.readBoard());
+      assert.equal(projected.view.scores, undefined);
+      assert.deepEqual(projected.view.shown, [
+        { name: "가상 응답", rank: 1, n: 24, ballots: 33 },
+      ]);
+      await cachedDoc.set({
+        json: JSON.stringify({ ...oldBoard, stage: "final" }),
+      });
+      const final = await boardStore.readBoard();
+      assert.deepEqual(final.view.scores, [91, 72]);
     } finally {
       await db.terminate();
     }
