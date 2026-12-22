@@ -201,6 +201,29 @@ function saveTeamEdits(s, edits) {
   const sheets = (s.sheets[s.game.round] ??= {});
   for (const [team, sheet] of edits) sheets[team] = sheet;
 }
+// Apply the same policy to new projections and snapshots saved by an older release.
+export function publicScoreView(view) {
+  if (!(view.round >= 3)) return view;
+  const { scores, shown, ...publicView } = view;
+  if (publicView.stage === "final" && Array.isArray(scores)) {
+    const order = scores
+      .map((score, team) => ({ score, team }))
+      .sort((a, b) => b.score - a.score);
+    publicView.placements = order.map(({ team, score }) => ({
+      team,
+      rank: 1 + order.findIndex((entry) => entry.score === score),
+    }));
+  }
+  if (publicView.stage !== "final") delete publicView.placements;
+  if (Array.isArray(shown))
+    publicView.shown = shown.map(({ name, rank, n, ballots }) => ({
+      name,
+      rank,
+      n,
+      ballots,
+    }));
+  return publicView;
+}
 export function board(s) {
   const g = s.game;
   if (s.slide !== null)
@@ -224,7 +247,7 @@ export function board(s) {
   };
   if (s.cue) {
     view.cue = s.cue;
-    return view;
+    return publicScoreView(view);
   }
   if (["collect", "reveal"].includes(s.stage)) {
     const index = g.index;
@@ -242,7 +265,7 @@ export function board(s) {
       );
     }
   }
-  return view;
+  return publicScoreView(view);
 }
 function configure(s, b) {
   check(Array.isArray(b.teams) && b.teams.length === 6);
@@ -373,6 +396,11 @@ function manage(d, b, practice) {
     }
     case "cue":
       check([null, "title", "standings", "round"].includes(b.kind));
+      check(
+        b.kind !== "standings" || g.round < 3 || s.stage === "final",
+        "3라운드 순위는 경연 종료 후 공개합니다.",
+        409,
+      );
       s.slide = null;
       s.cue = b.kind ? { kind: b.kind, id: randomUUID() } : null;
       break;

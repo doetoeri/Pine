@@ -274,22 +274,25 @@ function collect(s, reset, entering) {
   )
     sound("submit");
 }
+const showTeamScores = (s) => s.round < 3 && Array.isArray(s.scores);
 function scores(s, reset, last) {
+  const visible = showTeamScores(s);
   const sameTeams = JSON.stringify(previous?.teams) === JSON.stringify(s.teams);
   if (reset)
     rail.innerHTML = s.teams
       .map(
         (team, i) =>
-          `<div style="--team:${colors[i]}">${name(team)}<strong id="score${i}"></strong><em></em></div>`,
+          `<div style="--team:${colors[i]}">${name(team)}${visible ? `<strong id="score${i}"></strong><em></em>` : ""}</div>`,
       )
       .join("");
+  if (!visible) return;
   s.scores.forEach((score, i) => {
     const slot = $("#score" + i),
       cell = slot.parentElement,
-      old = sameTeams ? previous.scores[i] : score;
+      old = sameTeams ? (previous?.scores?.[i] ?? score) : score;
     if (!reset && old === score && !last) return;
     cell.classList.remove("gain");
-    if (last && last.winners.includes(i) && score > old) {
+    if (last?.winners?.includes(i) && score > old) {
       cell.querySelector("em").textContent = "+" + last.points;
       void cell.offsetWidth;
       cell.classList.add("gain");
@@ -310,8 +313,8 @@ function teamPicks(s, reset) {
     cell.querySelector(".on-air-picks")?.remove();
     if (!Array.isArray(s.teamPicks)) continue;
     const picks = s.teamPicks[i] || [];
-    cell.querySelector("strong").insertAdjacentHTML(
-      "beforebegin",
+    cell.querySelector(".name").insertAdjacentHTML(
+      "afterend",
       `<ul class="on-air-picks" aria-label="${esc(s.teams[i])} 선택">${
         picks.length
           ? picks
@@ -342,7 +345,10 @@ function question(s, reset, last) {
     sound("question");
     return;
   }
-  const winners = result.winners.map((i) => s.teams[i]).join(" · ");
+  const visible = showTeamScores(s);
+  const winners = visible
+    ? (result.winners ?? []).map((i) => s.teams[i]).join(" · ")
+    : "";
   const tie = s.shown.filter((v) => v.rank === result.rank).length > 1;
   const pct = result.ballots ? (result.n * 100) / result.ballots : null;
   $("#answers").innerHTML = `<div class="tally ${last ? "unfold" : ""}">
@@ -350,7 +356,7 @@ function question(s, reset, last) {
    <strong class="result ${result.name.length > 10 ? "long" : ""}" data-fit>${esc(result.name)}</strong>
    <div class="share">${pct === null ? "" : '<div><b id="percent"></b>%</div>'}<span><b id="votes"></b>표</span></div>
    <div class="meter" style="--amount:${pct || 0}%"></div></div>
-   <div class="win">${winners ? `<span data-fit>${esc(winners)}</span><b>+${result.points}점</b>` : "맞힌 팀 없음"}</div>
+   ${visible ? `<div class="win">${winners ? `<span data-fit>${esc(winners)}</span><b>+${result.points}점</b>` : "맞힌 팀 없음"}</div>` : ""}
    <div class="trail">${s.shown
      .slice(-4, -1)
      .map((a) => `<span><b>${a.rank}위</b> ${esc(a.name)}　${a.n}표</span>`)
@@ -362,13 +368,28 @@ function question(s, reset, last) {
 }
 function ranking(s) {
   const final = s.stage === "final";
-  const rows = s.teams
-    .map((text, i) => ({ text, i, score: s.scores[i] }))
-    .sort((a, b) => b.score - a.score);
-  const levels = [...new Set(rows.map((t) => t.score))];
-  const best = levels[0],
-    bottom = Math.min(...levels, 0);
-  const leaders = rows.filter((t) => t.score === best);
+  const visible = showTeamScores(s);
+  const rows = visible
+    ? s.teams
+        .map((text, i) => ({ text, i, score: s.scores[i] }))
+        .sort((a, b) => b.score - a.score)
+        .map((row, _, ranked) => ({
+          ...row,
+          rank: 1 + ranked.findIndex(({ score }) => score === row.score),
+        }))
+    : (s.placements ?? []).map(({ team, rank }) => ({
+        i: team,
+        rank,
+        text: s.teams[team],
+      }));
+  if (!rows.length) {
+    roundCard(s, true);
+    return;
+  }
+  const levels = [...new Set(rows.map((t) => t.rank))];
+  const best = rows[0].score;
+  const bottom = Math.min(rows.at(-1).score, 0);
+  const leaders = rows.filter((t) => t.rank === 1);
   const delays = levels.map((_, i) =>
     i === 0
       ? Math.max(1.25, (levels.length - 1) * 0.34 + 1.1)
@@ -385,22 +406,24 @@ function ranking(s) {
       : final
         ? "최종 우승"
         : "현재 선두";
-  frame.innerHTML = `<div class="standings">
+  const runnerUp = rows.find((row) => row.rank > 1);
+  frame.innerHTML = `<div class="standings ${visible ? "" : "rank-only"}">
    <div class="summary">${strip(final ? "FINAL" : "ROUND " + pad(s.round), label)}
    <div class="drums" aria-hidden="true" style="--at:${delays[0]}s"><div>${Array.from({ length: 23 }, (_, i) => `<i style="--delay:${-(i % 6) * 0.105}s"></i>`).join("")}</div>${final ? "우승 팀" : "선두"} 공개 직전</div>
    <div class="leader" style="--at:${delays[0]}s">
      <div class="laurel"><span></span>${lead}<span></span></div>
      <h1 class="best ${leaders.length > 1 ? "shared" : ""}" data-fit>${leaders.map((t) => esc(t.text)).join(" · ")}</h1>
-     <div class="best-total"><b></b>점</div>
-     <p>${leaders.length > 1 ? `${leaders.length}개 팀 동점` : `2위와 ${best - levels[1]}점 차`}</p>
+     ${visible ? '<div class="best-total"><b></b>점</div>' : ""}
+     ${leaders.length > 1 ? `<p>${leaders.length}개 팀 동점</p>` : visible ? `<p>2위와 ${best - runnerUp.score}점 차</p>` : ""}
    </div></div>
    <ol class="ranks">${rows
-     .map(({ text, i, score }) => {
-       const rank = 1 + rows.findIndex((t) => t.score === score);
+     .map(({ text, i, score, rank }) => {
        const width =
-         best === bottom ? 0 : (100 * (score - bottom)) / (best - bottom);
-       return `<li style="--team:${colors[i]};--at:${delays[levels.indexOf(score)]}s;--width:${width}%" class="${rank === 1 ? "top" : ""}">
-       <b>${rank}</b>${name(text)}<div class="track"><i></i></div><strong></strong></li>`;
+         visible && best !== bottom
+           ? (100 * (score - bottom)) / (best - bottom)
+           : 0;
+       return `<li style="--team:${colors[i]};--at:${delays[levels.indexOf(rank)]}s;--width:${width}%" class="${rank === 1 ? "top" : ""}">
+       <b>${rank}</b>${name(text)}${visible ? '<div class="track"><i></i></div><strong></strong>' : ""}</li>`;
      })
      .join("")}</ol>
   </div>`;
@@ -409,16 +432,20 @@ function ranking(s) {
       el,
       0,
       rows[i].score,
-      delays[levels.indexOf(rows[i].score)] * 1000,
+      delays[levels.indexOf(rows[i].rank)] * 1000,
       540,
     );
   });
-  count($(".best-total b"), 0, best, delays[0] * 1000, 680);
+  if (visible) count($(".best-total b"), 0, best, delays[0] * 1000, 680);
   sound("ranking", delays.slice().reverse());
 }
 function draw(s, replay = false) {
+  const cue =
+    s.cue?.kind === "standings" && s.round >= 3 && s.stage !== "final"
+      ? "round"
+      : s.cue?.kind;
   const kind =
-    s.cue?.kind ||
+    cue ||
     (s.rules
       ? "rules"
       : s.stage === "reveal"
@@ -435,6 +462,7 @@ function draw(s, replay = false) {
     s.index,
     s.cue?.id,
     s.rules?.slide,
+    showTeamScores(s),
     JSON.stringify(s.teams),
   ].join("/");
   const reset = key !== next || replay;
@@ -459,7 +487,13 @@ function draw(s, replay = false) {
     stopSound();
     body.dataset.scene = kind;
     body.dataset.final = String(kind === "standings" && s.stage === "final");
-    rail.hidden = !["collect", "question"].includes(kind);
+    rail.hidden =
+      !(showTeamScores(s) && kind === "collect") &&
+      !(
+        kind === "question" &&
+        (showTeamScores(s) || Array.isArray(s.teamPicks))
+      );
+    rail.classList.toggle("without-scores", !showTeamScores(s));
     frame.classList.toggle("opening-round", !!newRound);
   }
   if (
@@ -473,6 +507,7 @@ function draw(s, replay = false) {
     teamPicks(s, reset);
   } else {
     rail.classList.remove("has-picks");
+    if (reset) rail.replaceChildren();
   }
   switch (kind) {
     case "collect":
@@ -488,7 +523,11 @@ function draw(s, replay = false) {
       if (reset) roundCard(s, true);
       break;
     case "standings":
-      if (reset || JSON.stringify(previous.scores) !== JSON.stringify(s.scores))
+      if (
+        reset ||
+        JSON.stringify(previous?.scores) !== JSON.stringify(s.scores) ||
+        JSON.stringify(previous?.placements) !== JSON.stringify(s.placements)
+      )
         ranking(s);
       break;
     case "rules":
@@ -521,7 +560,7 @@ function receive(s) {
   }
 }
 async function runReel() {
-  const { reel, runtime } = await import("./reel.js?v=team-picks");
+  const { reel, runtime } = await import("./reel.js?v=hidden-scores");
   clearTimeout(reelTimer);
   const start = performance.now();
   key = "";

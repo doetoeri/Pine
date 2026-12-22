@@ -1712,3 +1712,19 @@ body[data-scene="question"]:has(#scores.has-picks) .win {
     height: calc(19.5 * var(--p));
   }
 }
+
+#scores.has-picks.without-scores > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+#scores.without-scores .on-air-picks {
+  grid-column: 1;
+}
+body[data-scene="question"]:has(#scores.without-scores) .trail {
+  margin-top: 0.72em;
+}
+.rank-only .ranks li {
+  grid-template-columns: 16% minmax(0, 1fr);
+}
+.rank-only .ranks .name {
+  padding-inline-end: 1em;
+}

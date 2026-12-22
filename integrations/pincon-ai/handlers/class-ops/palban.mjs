@@ -12,6 +12,7 @@ import {
   check,
   initial,
   operate,
+  publicScoreView,
   readActions,
 } from "../../lib/palban.mjs";
 import { notificationRecord } from "../accounts/personal-notifications.mjs";
@@ -65,7 +66,10 @@ export function eventStore(db, eventId, options = {}) {
           revision: setup.updateTime.toMillis(),
         };
     }
-    return { view, revision: snapshot.updateTime.toMillis() };
+    return {
+      view: publicScoreView(view),
+      revision: snapshot.updateTime.toMillis(),
+    };
   }
   const readBoard = async () => readProjection(await publicBoard.get());
   async function execute(actor, body, roster) {

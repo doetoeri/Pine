@@ -80,10 +80,10 @@ const sample = [
   [
     21.4,
     {
-      ...base,
       stage: "final",
       round: 3,
-      scores: [124, 146, 131, 140, 107, 152],
+      teams,
+      placements: [5, 1, 3, 2, 0, 4].map((team, i) => ({ team, rank: i + 1 })),
     },
   ],
 ];
