@@ -76,7 +76,10 @@ async function play(call) {
     await answer(0, 1);
     await assert.rejects(answer(0), { status: 409 });
     assert.equal((await board()).submitted.filter(Boolean).length, 6);
-    assert.doesNotMatch(JSON.stringify(await board()), /가상 비공개|경연 공개 답안/);
+    assert.doesNotMatch(
+      JSON.stringify(await board()),
+      /가상 비공개|경연 공개 답안/,
+    );
     await admin("lock");
     await assert.rejects(answer(0, 2), { status: 409 });
     const game = structuredClone(s.game);
@@ -472,3 +475,53 @@ test("operator selects board questions and enters answers before public scoring"
   for (let i = 0; i < 3; i++) admin("next", { skip: true });
   assert.deepEqual(board().teamPicks[0], [privatePick]);
 });
+
+test(
+  "board listener receives committed updates from another instance",
+  {
+    skip: !process.env.FIRESTORE_EMULATOR_HOST,
+    timeout: 12_000,
+  },
+  async () => {
+    const db = new Firestore({ projectId: "demo-palban" });
+    const id = "board-listener-" + Date.now();
+    const operatorStore = eventStore(db, id, { practice: true });
+    const boardStore = eventStore(db, id, { practice: true });
+    const read = (stage) =>
+      new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          stop();
+          reject(new Error("Board listener timed out"));
+        }, 4000);
+        const finish = (complete, value) => {
+          clearTimeout(timeout);
+          stop();
+          complete(value);
+        };
+        const stop = boardStore.watchBoard(
+          (update) => {
+            if (update.view.stage === stage) finish(resolve, update);
+          },
+          () => finish(reject, new Error("Firestore listener failed")),
+        );
+      });
+    try {
+      const initial = await read("ready");
+      const updated = read("collect");
+      const seeded = await operatorStore(
+        host,
+        { action: "practiceSurvey", rev: 0 },
+        roster,
+      );
+      await operatorStore(host, { action: "collect", rev: seeded.rev }, roster);
+      const streamed = await updated;
+      assert.ok(streamed.revision > initial.revision);
+      assert.deepEqual(streamed, await boardStore.readBoard());
+      assert.deepEqual(streamed.view.choices, seeded.questions[0].choices);
+      assert.equal(streamed.view.teamPicks, undefined);
+      assert.equal(streamed.view.rows, undefined);
+    } finally {
+      await db.terminate();
+    }
+  },
+);

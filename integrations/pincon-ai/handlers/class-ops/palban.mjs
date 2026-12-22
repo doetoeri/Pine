@@ -15,6 +15,7 @@ import {
   readActions,
 } from "../../lib/palban.mjs";
 import { notificationRecord } from "../accounts/personal-notifications.mjs";
+import { streamBoard } from "../../lib/palban-stream.mjs";
 
 const reminder = {
   title: "8반 학급조사 참여 안내",
@@ -47,22 +48,28 @@ export function eventStore(db, eventId, options = {}) {
     .doc(eventId)
     .collection("parts");
   const parts = ["setup", "ballots", "receipts", "checkpoint"];
+  const publicBoard = ref.doc("board");
   let pending = Promise.resolve();
-  async function execute(actor, body, roster) {
-    if (body.action === "board") {
-      const snap = await ref.doc("board").get();
-      if (!snap.exists) return board(initial().setup);
-      const view = JSON.parse(snap.get("json"));
-      if (
-        !view.cue &&
-        ["collect", "reveal"].includes(view.stage) &&
-        !Array.isArray(view.choices)
-      ) {
-        const setup = await ref.doc("setup").get();
-        if (setup.exists) return board(JSON.parse(setup.get("json")));
-      }
-      return view;
+  async function readProjection(snapshot) {
+    if (!snapshot.exists) return { view: board(initial().setup), revision: 0 };
+    const view = JSON.parse(snapshot.get("json"));
+    if (
+      !view.cue &&
+      ["collect", "reveal"].includes(view.stage) &&
+      !Array.isArray(view.choices)
+    ) {
+      const setup = await ref.doc("setup").get();
+      if (setup.exists)
+        return {
+          view: board(JSON.parse(setup.get("json"))),
+          revision: setup.updateTime.toMillis(),
+        };
     }
+    return { view, revision: snapshot.updateTime.toMillis() };
+  }
+  const readBoard = async () => readProjection(await publicBoard.get());
+  async function execute(actor, body, roster) {
+    if (body.action === "board") return (await readBoard()).view;
     return db.runTransaction(
       async (tx) => {
         const needed = ["team", "answer"].includes(body.action)
@@ -90,7 +97,7 @@ export function eventStore(db, eventId, options = {}) {
               tx.set(snap.ref, { json });
           }
           if (body.action !== "submit" && body.action !== "paper") {
-            tx.set(ref.doc("board"), { json: JSON.stringify(board(d.setup)) });
+            tx.set(publicBoard, { json: JSON.stringify(board(d.setup)) });
           }
         }
         return result;
@@ -100,12 +107,33 @@ export function eventStore(db, eventId, options = {}) {
   }
   // Avoid lock contention during a simultaneous class submission. Firestore
   // transactions still enforce ordering across separate function instances.
-  return (actor, body, roster = []) => {
+  const request = (actor, body, roster = []) => {
     if (readActions.has(body.action)) return execute(actor, body, roster);
     const task = pending.then(() => execute(actor, body, roster));
     pending = task.catch(() => {});
     return task;
   };
+  request.readBoard = readBoard;
+  request.watchBoard = (update, onError) => {
+    let generation = 0;
+    const unsubscribe = publicBoard.onSnapshot(
+      async (snapshot) => {
+        const received = ++generation;
+        try {
+          const projection = await readProjection(snapshot);
+          if (received === generation) update(projection);
+        } catch {
+          if (received === generation) onError();
+        }
+      },
+      () => onError(),
+    );
+    return () => {
+      generation++;
+      unsubscribe();
+    };
+  };
+  return request;
 }
 
 const stores = new Map();
@@ -160,6 +188,28 @@ export default async function palban(req, res, { practice = false } = {}) {
       "-1-8-" +
       (practice ? "practice" : live ? "live" : "rehearsal");
     const store = storeFor(eventId, { practice, reminders });
+    if (req.method === "GET") {
+      const metadata = { live, practice, reminders };
+      const render = ({ view, revision }) => ({
+        ...view,
+        ...metadata,
+        revision,
+      });
+      const acceptsStream = /\btext\/event-stream\b/.test(
+        req.headers?.accept || "",
+      );
+      if (acceptsStream) {
+        const origin = req.headers?.origin;
+        if (origin && headers["access-control-allow-origin"] !== origin)
+          return send(403, {
+            error: "이 주소에서 전자칠판을 연결할 수 없습니다.",
+          });
+        return streamBoard(res, headers, (update, onError) =>
+          store.watchBoard((projection) => update(render(projection)), onError),
+        );
+      }
+      return send(200, render(await store.readBoard()));
+    }
     const value = await store(actor, body, roster);
     return send(200, { ...value, live, practice, reminders });
   } catch (error) {

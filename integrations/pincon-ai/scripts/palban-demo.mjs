@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { extname } from "node:path";
-import { initial, operate, readActions } from "../lib/palban.mjs";
+import { board, initial, operate, readActions } from "../lib/palban.mjs";
+import { streamBoard } from "../lib/palban-stream.mjs";
 const site = new URL("../../../", import.meta.url);
 const dbPath = process.env.PALBAN_DEMO_PATH;
 const roster = Array.from({ length: 33 }, (_, i) => ({
@@ -56,6 +57,17 @@ function save(d) {
 }
 save(state);
 let practiceState = initial();
+const feeds = new Map(
+  [false, true].map((practice) => [
+    practice,
+    { listeners: new Set(), revision: Date.now() },
+  ]),
+);
+const projection = (practice) => ({
+  ...board((practice ? practiceState : state).setup),
+  practice,
+  revision: feeds.get(practice).revision,
+});
 const types = {
   ".css": "text/css",
   ".html": "text/html",
@@ -82,18 +94,36 @@ createServer(async (req, res) => {
       path === "/api/class-ops/palban/practice"
     ) {
       const practice = path.endsWith("/practice");
+      const feed = feeds.get(practice);
+      if (req.method === "GET") {
+        if (/\btext\/event-stream\b/.test(req.headers.accept || "")) {
+          return streamBoard(res, {}, (update) => {
+            feed.listeners.add(update);
+            update(projection(practice));
+            return () => feed.listeners.delete(update);
+          });
+        }
+        return send(
+          200,
+          "application/json",
+          JSON.stringify(projection(practice)),
+        );
+      }
       let raw = "";
       for await (const chunk of req) {
         raw += chunk;
         if (raw.length > 50000) throw Error();
       }
-      const b = req.method === "GET" ? { action: "board" } : JSON.parse(raw);
+      const b = JSON.parse(raw);
       const actor = b.as === "host" ? host : roster.find((p) => p.uid === b.as);
       const d = structuredClone(practice ? practiceState : state);
       const value = operate(d, actor, b, roster, { practice });
       if (!readActions.has(b.action)) {
         if (practice) practiceState = d;
         else save(d);
+        feed.revision = Math.max(feed.revision + 1, Date.now());
+        const projected = projection(practice);
+        for (const update of feed.listeners) update(projected);
       }
       return send(
         200,
