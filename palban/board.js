@@ -1,7 +1,6 @@
 import {
   $,
   root,
-  api,
   esc,
   pad,
   notify,
@@ -10,6 +9,7 @@ import {
 } from "./common.js?v=team-picks";
 import { ruleCard } from "./rules.js?v=team-picks";
 import { sting } from "./sound.js";
+import { followBoard } from "./feed.js?v=board-feed";
 
 const sample = demo && new URLSearchParams(location.search).has("preview");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -511,20 +511,13 @@ $("#play").onclick = () => {
   if (sample) runReel();
   else if (active) draw(active, true);
 };
-async function sync() {
-  try {
-    if (document.hidden) return;
-    const s = await api("board"),
-      next = JSON.stringify(s);
-    $("#signal").textContent = "";
-    if (next !== signature) {
-      draw(s);
-      signature = next;
-    }
-  } catch {
-    $("#signal").textContent = "연결 확인 중 · 자동 재연결";
-  } finally {
-    setTimeout(sync, 1050);
+function receive(s) {
+  const next = JSON.stringify(s);
+  $("#signal").textContent = "";
+  $("#mode").textContent = practice ? "예행연습" : s.live ? "본행사" : "리허설";
+  if (next !== signature) {
+    draw(s);
+    signature = next;
   }
 }
 async function runReel() {
@@ -553,4 +546,10 @@ if (sample) {
     if (!document.hidden) runReel();
   });
   runReel();
-} else sync();
+} else {
+  const apiBase = demo ? "" : globalThis.PINCON_ACCOUNT_API_BASE;
+  const url = apiBase + "/api/class-ops/palban" + (practice ? "/practice" : "");
+  followBoard(url, receive, () => {
+    $("#signal").textContent = "연결 확인 중 · 자동 재연결";
+  });
+}
