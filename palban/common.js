@@ -121,21 +121,7 @@ export async function attempt(button, fn) {
 }
 export async function connect(callback) {
   if (demo) {
-    account = page === "admin" ? "host" : page === "team" ? "rep1" : "guest";
-    if (page === "team") {
-      const select = document.createElement("select");
-      select.id = "demoRole";
-      select.setAttribute("aria-label", "리허설 대표 변경");
-      select.innerHTML = Array.from(
-        { length: 6 },
-        (_, i) => `<option value="rep${i + 1}">${i + 1}팀 대표</option>`,
-      ).join("");
-      $("#header").after(select);
-      select.onchange = () => {
-        account = select.value;
-        run();
-      };
-    }
+    account = page === "admin" ? "host" : "guest";
     return run();
   }
   async function run() {

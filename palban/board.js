@@ -6,8 +6,8 @@ import {
   notify,
   demo,
   practice,
-} from "./common.js?v=team-picks";
-import { ruleCard } from "./rules.js?v=team-picks";
+} from "./common.js?v=host-answers";
+import { ruleCard } from "./rules.js?v=host-answers";
 import { sting } from "./sound.js";
 import { followBoard } from "./feed.js?v=board-feed";
 
@@ -254,15 +254,15 @@ function collect(s, reset, entering) {
   ${strip("ROUND " + pad(s.round), s.prompt ? `제 ${s.index + 1} 문항 · 답안 접수` : "답안 접수")}
   <h1 class="prompt" data-fit>${esc(s.prompt || (s.limit === 1 ? "가장 많은 선택은?" : "우리 반의 선택은?"))}</h1>
   ${choices(s)}
-  <p class="collect-hint">팀 대표가 네 문제를 함께 제출합니다 <i></i> 문제당 ${s.limit}개</p>
+  <p class="collect-hint">팀의 답을 사회자에게 알려 주세요 <i></i> 문제당 ${s.limit}개</p>
   <div id="lamps">${s.teams.map((v, i) => `<div style="--team:${colors[i]};--i:${i}">${name(v)}<b></b></div>`).join("")}</div>
-  <div class="completion"><strong></strong> / 6팀 제출</div></div>`;
+  <div class="completion"><strong></strong> / 6팀 입력</div></div>`;
   const lamps = [...$("#lamps").children];
   s.submitted.forEach((yes, i) => {
     const lamp = lamps[i];
     if (reset || yes !== previous?.submitted?.[i]) {
       lamp.classList.toggle("lit", yes);
-      lamp.querySelector("b").textContent = yes ? "제출 완료" : "의논 중";
+      lamp.querySelector("b").textContent = yes ? "답안 입력" : "의논 중";
     }
   });
   $(".completion strong").textContent = s.submitted.filter(Boolean).length;

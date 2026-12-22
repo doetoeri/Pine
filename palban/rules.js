@@ -1,4 +1,4 @@
-import { esc } from "./common.js?v=team-picks";
+import { esc } from "./common.js?v=host-answers";
 
 export function ruleCard({
   slide,
@@ -15,7 +15,7 @@ export function ruleCard({
   const ranks = tie === "dense" ? "1위 · 1위 · 2위" : "1위 · 1위 · 3위";
   const description =
     slide === 0
-      ? "매 라운드, 팀 대표 한 명이 네 문제의 답을 모아 제출하세요."
+      ? "한 문제씩 팀의 답을 정해 사회자에게 알려 주세요."
       : voteMode
         ? "문제마다 답을 하나씩 고르세요."
         : rule.limit === 1
