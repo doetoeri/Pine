@@ -254,6 +254,7 @@ function collect(s, reset, entering) {
   ${strip("ROUND " + pad(s.round), s.prompt ? `제 ${s.index + 1} 문항 · 답안 접수` : "답안 접수")}
   <h1 class="prompt" data-fit>${esc(s.prompt || (s.limit === 1 ? "가장 많은 선택은?" : "우리 반의 선택은?"))}</h1>
   ${choices(s)}
+  ${s.round === 3 ? '<p class="score-privacy-note">팀 점수는 최종 발표에서 공개</p>' : ""}
   <p class="collect-hint">팀의 답을 사회자에게 알려 주세요 <i></i> 문제당 ${s.limit}개</p>
   <div id="lamps">${s.teams.map((v, i) => `<div style="--team:${colors[i]};--i:${i}">${name(v)}<b></b></div>`).join("")}</div>
   <div class="completion"><strong></strong> / 6팀 입력</div></div>`;
@@ -266,15 +267,30 @@ function collect(s, reset, entering) {
     }
   });
   $(".completion strong").textContent = s.submitted.filter(Boolean).length;
-  if (entering) roundCard(s, false);
-  else if (
+  if (entering) {
+    roundCard(s, false);
+    if (s.round === 3) hideScoreMotion(s.teams.length);
+  } else if (
     !reset &&
     previous?.submitted?.filter(Boolean).length <
       s.submitted.filter(Boolean).length
   )
     sound("submit");
 }
-const showTeamScores = (s) => s.round < 3 && Array.isArray(s.scores);
+function hideScoreMotion(teamCount) {
+  frame.insertAdjacentHTML(
+    "beforeend",
+    `<div class="score-curtain" aria-hidden="true">
+    <div class="score-curtain-cells">${Array.from(
+      { length: teamCount },
+      (_, i) => `<div style="--cell:${i}"><span>—</span><i></i></div>`,
+    ).join("")}</div>
+    <strong>팀 점수 비공개</strong>
+  </div>`,
+  );
+}
+const showTeamScores = (s) =>
+  (s.round < 3 || s.stage === "final") && Array.isArray(s.scores);
 function scores(s, reset, last) {
   const visible = showTeamScores(s);
   const sameTeams = JSON.stringify(previous?.teams) === JSON.stringify(s.teams);
@@ -367,29 +383,18 @@ function question(s, reset, last) {
     count($("#percent"), last ? 0 : pct, pct, 580, 750, (n) => n.toFixed(1));
 }
 function ranking(s) {
-  const final = s.stage === "final";
-  const visible = showTeamScores(s);
-  const rows = visible
-    ? s.teams
-        .map((text, i) => ({ text, i, score: s.scores[i] }))
-        .sort((a, b) => b.score - a.score)
-        .map((row, _, ranked) => ({
-          ...row,
-          rank: 1 + ranked.findIndex(({ score }) => score === row.score),
-        }))
-    : (s.placements ?? []).map(({ team, rank }) => ({
-        i: team,
-        rank,
-        text: s.teams[team],
-      }));
-  if (!rows.length) {
+  if (!showTeamScores(s)) {
     roundCard(s, true);
     return;
   }
-  const levels = [...new Set(rows.map((t) => t.rank))];
-  const best = rows[0].score;
-  const bottom = Math.min(rows.at(-1).score, 0);
-  const leaders = rows.filter((t) => t.rank === 1);
+  const final = s.stage === "final";
+  const rows = s.teams
+    .map((text, i) => ({ text, i, score: s.scores[i] }))
+    .sort((a, b) => b.score - a.score);
+  const levels = [...new Set(rows.map((t) => t.score))];
+  const best = levels[0],
+    bottom = Math.min(...levels, 0);
+  const leaders = rows.filter((t) => t.score === best);
   const delays = levels.map((_, i) =>
     i === 0
       ? Math.max(1.25, (levels.length - 1) * 0.34 + 1.1)
@@ -406,24 +411,22 @@ function ranking(s) {
       : final
         ? "최종 우승"
         : "현재 선두";
-  const runnerUp = rows.find((row) => row.rank > 1);
-  frame.innerHTML = `<div class="standings ${visible ? "" : "rank-only"}">
+  frame.innerHTML = `<div class="standings">
    <div class="summary">${strip(final ? "FINAL" : "ROUND " + pad(s.round), label)}
    <div class="drums" aria-hidden="true" style="--at:${delays[0]}s"><div>${Array.from({ length: 23 }, (_, i) => `<i style="--delay:${-(i % 6) * 0.105}s"></i>`).join("")}</div>${final ? "우승 팀" : "선두"} 공개 직전</div>
    <div class="leader" style="--at:${delays[0]}s">
      <div class="laurel"><span></span>${lead}<span></span></div>
      <h1 class="best ${leaders.length > 1 ? "shared" : ""}" data-fit>${leaders.map((t) => esc(t.text)).join(" · ")}</h1>
-     ${visible ? '<div class="best-total"><b></b>점</div>' : ""}
-     ${leaders.length > 1 ? `<p>${leaders.length}개 팀 동점</p>` : visible ? `<p>2위와 ${best - runnerUp.score}점 차</p>` : ""}
+     <div class="best-total"><b></b>점</div>
+     <p>${leaders.length > 1 ? `${leaders.length}개 팀 동점` : `2위와 ${best - levels[1]}점 차`}</p>
    </div></div>
    <ol class="ranks">${rows
-     .map(({ text, i, score, rank }) => {
+     .map(({ text, i, score }) => {
+       const rank = 1 + rows.findIndex((t) => t.score === score);
        const width =
-         visible && best !== bottom
-           ? (100 * (score - bottom)) / (best - bottom)
-           : 0;
-       return `<li style="--team:${colors[i]};--at:${delays[levels.indexOf(rank)]}s;--width:${width}%" class="${rank === 1 ? "top" : ""}">
-       <b>${rank}</b>${name(text)}${visible ? '<div class="track"><i></i></div><strong></strong>' : ""}</li>`;
+         best === bottom ? 0 : (100 * (score - bottom)) / (best - bottom);
+       return `<li style="--team:${colors[i]};--at:${delays[levels.indexOf(score)]}s;--width:${width}%" class="${rank === 1 ? "top" : ""}">
+       <b>${rank}</b>${name(text)}<div class="track"><i></i></div><strong></strong></li>`;
      })
      .join("")}</ol>
   </div>`;
@@ -432,11 +435,11 @@ function ranking(s) {
       el,
       0,
       rows[i].score,
-      delays[levels.indexOf(rows[i].rank)] * 1000,
+      delays[levels.indexOf(rows[i].score)] * 1000,
       540,
     );
   });
-  if (visible) count($(".best-total b"), 0, best, delays[0] * 1000, 680);
+  count($(".best-total b"), 0, best, delays[0] * 1000, 680);
   sound("ranking", delays.slice().reverse());
 }
 function draw(s, replay = false) {
@@ -525,8 +528,7 @@ function draw(s, replay = false) {
     case "standings":
       if (
         reset ||
-        JSON.stringify(previous?.scores) !== JSON.stringify(s.scores) ||
-        JSON.stringify(previous?.placements) !== JSON.stringify(s.placements)
+        JSON.stringify(previous?.scores) !== JSON.stringify(s.scores)
       )
         ranking(s);
       break;

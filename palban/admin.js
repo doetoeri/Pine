@@ -178,8 +178,8 @@ function progress(s) {
   return (
     status +
     main +
-    (g.round >= 3
-      ? "<small>팀별 점수는 진행석에서만 표시됩니다.</small>"
+    (g.round >= 3 && stage !== "final"
+      ? "<small>팀별 점수는 최종 발표 전까지 진행석에서만 표시됩니다.</small>"
       : "") +
     scores +
     (stage === "collect"

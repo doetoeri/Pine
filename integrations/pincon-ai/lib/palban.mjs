@@ -203,18 +203,8 @@ function saveTeamEdits(s, edits) {
 }
 // Apply the same policy to new projections and snapshots saved by an older release.
 export function publicScoreView(view) {
-  if (!(view.round >= 3)) return view;
+  if (!(view.round >= 3) || view.stage === "final") return view;
   const { scores, shown, ...publicView } = view;
-  if (publicView.stage === "final" && Array.isArray(scores)) {
-    const order = scores
-      .map((score, team) => ({ score, team }))
-      .sort((a, b) => b.score - a.score);
-    publicView.placements = order.map(({ team, score }) => ({
-      team,
-      rank: 1 + order.findIndex((entry) => entry.score === score),
-    }));
-  }
-  if (publicView.stage !== "final") delete publicView.placements;
   if (Array.isArray(shown))
     publicView.shown = shown.map(({ name, rank, n, ballots }) => ({
       name,

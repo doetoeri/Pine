@@ -84,7 +84,6 @@ async function play(call) {
       assert.equal(collecting.index, i);
       assert.equal(collecting.teamPicks, undefined);
       assert.equal(Array.isArray(collecting.scores), round < 3);
-      assert.equal(collecting.placements, undefined);
       assert.doesNotMatch(
         JSON.stringify(collecting),
         /가상 비공개|경연 공개 답안/,
@@ -127,20 +126,11 @@ async function play(call) {
   }
   const final = await board();
   assert.equal(final.stage, "final");
-  assert.equal(final.scores, undefined);
-  assert.deepEqual(
-    final.placements,
-    s.teams.map((_, team) => ({ team, rank: 1 })),
-  );
-  assert.deepEqual(s.game.scores, Array(6).fill(150));
+  assert.deepEqual(final.scores, Array(6).fill(150));
+  assert.deepEqual(s.game.scores, final.scores);
   await admin("checkpoint");
   await admin("score", { team: 0, score: 345 });
-  const corrected = await board();
-  assert.equal(corrected.scores, undefined);
-  assert.deepEqual(corrected.placements.slice(0, 2), [
-    { team: 0, rank: 1 },
-    { team: 1, rank: 2 },
-  ]);
+  assert.equal((await board()).scores[0], 345);
   await admin("restore", { confirm: true });
   assert.equal(s.game.scores[0], 150);
   await admin("score", { team: 0, score: 300 });
@@ -564,11 +554,7 @@ test(
         json: JSON.stringify({ ...oldBoard, stage: "final" }),
       });
       const final = await boardStore.readBoard();
-      assert.equal(final.view.scores, undefined);
-      assert.deepEqual(final.view.placements, [
-        { team: 0, rank: 1 },
-        { team: 1, rank: 2 },
-      ]);
+      assert.deepEqual(final.view.scores, [91, 72]);
     } finally {
       await db.terminate();
     }
