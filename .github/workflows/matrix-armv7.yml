@@ -1,0 +1,92 @@
+name: MATRIX Viewer 1.0 — iOS 6 ARMv7
+on:
+  push:
+    branches: [matrix-viewer-ios6-build]
+    paths: ['matrix-viewer/**', '.github/workflows/matrix-armv7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl zip unzip xz-utils lzma file libtinfo5 ca-certificates
+      - name: Download pinned legacy compiler and iOS 6.3 SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/matrix-toolchain" "$RUNNER_TEMP/matrix-sdk"
+          curl -fL --retry 5 https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma -o "$RUNNER_TEMP/matrix-toolchain.tar.lzma"
+          tar -xf "$RUNNER_TEMP/matrix-toolchain.tar.lzma" -C "$RUNNER_TEMP/matrix-toolchain"
+          curl -fL --retry 5 https://github.com/growtopiajaw/iPhoneOS-SDK/releases/download/v1.0/iPhoneOS6.1.sdk.zip -o "$RUNNER_TEMP/matrix-sdk.zip"
+          unzip -q "$RUNNER_TEMP/matrix-sdk.zip" -d "$RUNNER_TEMP/matrix-sdk"
+          mkdir -p "$RUNNER_TEMP/matrix-toolchain/ios-arm64e-clang-toolchain/lib/arc"
+          curl -fL --retry 5 https://raw.githubusercontent.com/yuehuig/libarclite/master/arc/libarclite_iphoneos.a -o "$RUNNER_TEMP/matrix-toolchain/ios-arm64e-clang-toolchain/lib/arc/libarclite_iphoneos.a"
+          CLANG="$RUNNER_TEMP/matrix-toolchain/ios-arm64e-clang-toolchain/bin/clang"
+          SDK="$(find "$RUNNER_TEMP/matrix-sdk" -type d -name iPhoneOS6.1.sdk -print -quit)"
+          test -x "$CLANG"
+          test -n "$SDK"
+          test -e "$SDK/System/Library/Frameworks/UIKit.framework/UIKit"
+          "$CLANG" --version
+          printf 'CLANG=%s\nSDK=%s\n' "$CLANG" "$SDK" >> "$GITHUB_ENV"
+      - name: Compile and link actual iOS ARMv7 app
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p matrix-out/Payload/MatrixViewer.app
+          app="$PWD/matrix-out/Payload/MatrixViewer.app"
+          cd matrix-viewer
+          "$CLANG" -target armv7-apple-ios6.0 -miphoneos-version-min=6.0 -isysroot "$SDK" -fobjc-arc -fblocks -Os -Wall -Wextra -Werror=unguarded-availability -Werror=objc-method-access -Wno-unused-parameter -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore main.m -o "$app/MatrixViewer" 2>&1 | tee ../matrix-out/compile.log
+          cp Info.plist catalog.json model.js "$app/"
+          chmod 755 "$app/MatrixViewer"
+          file "$app/MatrixViewer" | tee ../matrix-out/binary-info.txt
+      - name: Verify binary and package IPA
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd matrix-out
+          python3 - <<'PY'
+          import pathlib,struct,plistlib
+          app=pathlib.Path('Payload/MatrixViewer.app')
+          d=(app/'MatrixViewer').read_bytes()
+          magic,cpu,sub,kind,n,sz,flags=struct.unpack_from('<7I',d)
+          assert magic==0xfeedface and cpu==12 and (sub&0xffffff)==9 and kind==2
+          off=28; versions=[] 
+          for _ in range(n):
+              cmd,size=struct.unpack_from('<2I',d,off)
+              assert size>=8 and off+size<=len(d)
+              if cmd==0x25: versions.append(struct.unpack_from('<2I',d,off+8))
+              off+=size
+          assert any(v==0x60000 and sdk>=0x60000 for v,sdk in versions),versions
+          p=plistlib.loads((app/'Info.plist').read_bytes())
+          assert p['CFBundleExecutable']=='MatrixViewer' and p['MinimumOSVersion']=='6.0'
+          assert (app/'model.js').stat().st_size>0 and (app/'catalog.json').stat().st_size>0
+          print('Mach-O ARMv7 executable and minimum iOS 6.0 verified',versions)
+          PY
+          LDID="$(find "$RUNNER_TEMP/matrix-toolchain" -type f -name ldid -perm /111 -print -quit)"
+          if [[ -n "$LDID" ]]; then
+            "$LDID" -S Payload/MatrixViewer.app/MatrixViewer
+            filename=MATRIX-Viewer-1.0-ios6-armv7-adhoc.ipa
+            echo "Ad-hoc signed; Apple provisioning and device installation not verified" > SIGNING.txt
+          else
+            filename=MATRIX-Viewer-1.0-ios6-armv7-unsigned.ipa
+            echo "Unsigned; Apple signing or compatible installation environment required" > SIGNING.txt
+          fi
+          zip -qry "$filename" Payload
+          unzip -t "$filename"
+          sha256sum "$filename" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MATRIX-Viewer-iOS6-armv7
+          path: |
+            matrix-out/*.ipa
+            matrix-out/*.txt
+            matrix-out/*.log
+          if-no-files-found: warn
+          retention-days: 7
