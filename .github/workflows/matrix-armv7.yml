@@ -16,7 +16,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y curl zip unzip xz-utils lzma file libtinfo5 ca-certificates
-      - name: Download pinned legacy compiler and iOS 6.3 SDK
+      - name: Download pinned legacy compiler and iOS 6.1 SDK
         shell: bash
         run: |
           set -euxo pipefail
@@ -41,7 +41,10 @@ jobs:
           mkdir -p matrix-out/Payload/MatrixViewer.app
           app="$PWD/matrix-out/Payload/MatrixViewer.app"
           cd matrix-viewer
-          "$CLANG" -target armv7-apple-ios6.0 -miphoneos-version-min=6.0 -isysroot "$SDK" -fobjc-arc -fblocks -Os -Wall -Wextra -Werror=unguarded-availability -Werror=objc-method-access -Wno-unused-parameter -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore main.m -o "$app/MatrixViewer" 2>&1 | tee ../matrix-out/compile.log
+          {
+            "$CLANG" -target armv7-apple-ios6.0 -miphoneos-version-min=6.0 -isysroot "$SDK" -fobjc-arc -fblocks -Os -Wall -Wextra -Werror=unguarded-availability -Werror=objc-method-access -Wno-unused-parameter -c main.m -o ../matrix-out/main.o
+            "$CLANG" -target armv7-apple-ios6.0 -miphoneos-version-min=6.0 -isysroot "$SDK" ../matrix-out/main.o -lobjc -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -o "$app/MatrixViewer"
+          } 2>&1 | tee ../matrix-out/compile.log
           cp Info.plist catalog.json model.js "$app/"
           chmod 755 "$app/MatrixViewer"
           file "$app/MatrixViewer" | tee ../matrix-out/binary-info.txt
