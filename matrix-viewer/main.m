@@ -434,7 +434,7 @@ static NSData *decodeBase64(NSString *s){
  if(phone)result=[self run:@"exportPhone" args:@[s]];
  else{NSMutableDictionary *out=[book mutableCopy];[out addEntriesFromDictionary:s];result=out;}
  NSData *data=encode(result);
- NSString *path=Path([NSString stringWithFormat:@"MATRIX-%@.%@",[NSUUID UUID].UUIDString,phone?@"json":@"matrix"]);
+ NSString *path=Path([NSString stringWithFormat:@"MATRIX-%@.%@",[[NSUUID UUID] UUIDString],phone?@"json":@"matrix"]);
  if(!data||![data writeToFile:path atomically:YES]){[self message:@"내보내기 실패"];return;}
  UIActivityViewController *vc=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
  [exportPopover dismissPopoverAnimated:NO];
