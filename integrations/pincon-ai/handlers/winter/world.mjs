@@ -56,7 +56,18 @@ function advance(w,b,group,dt){
  if(b.d>=goal-1e-6){
   b.done=w.time;b.progress=100;
   emit(w,'finish',{ball:b.id,count:b.helpers.length});
-  for(const p of group){p.ball=0;p.release=true;p.finished=w.time}
+  // Leave clear sight lines to the face and scarf once the last layer lands.
+  group.forEach((p,i)=>{
+   p.ball=0;p.release=true;p.finished=w.time;
+   if(i>3)return;
+   const side=i%2?1:-1;
+   for(const dx of [side*2.6,-side*2.6]){
+    const x=b.x+dx,z=b.z+.8+Math.floor(i/2)*1.65;
+    if(ok(x,z)&&Math.abs(height(x,z)-b.y)<.6){
+     Object.assign(p,{x,y:height(x,z),z,a:-Math.sign(dx)*.45});break
+    }
+   }
+  })
  }
 }
 function apply(w,cmd){
@@ -96,7 +107,7 @@ function apply(w,cmd){
   p.wave=w.time;emit(w,'wave',{who:id,icon:cmd.icon});
  }
  if(cmd.toss&&!p.ball&&w.time-(p.threw||0)>800){
-  const q=Object.values(w.people).filter(v=>v!==p&&v.mode==='play'&&dist(v,p)>.25&&dist(v,p)<14&&Math.abs(v.y-p.y)<2)
+  const q=Object.values(w.people).filter(v=>v!==p&&v.mode==='play'&&dist(v,p)<14&&Math.abs(v.y-p.y)<2)
     .sort((a,b)=>dist(a,p)-dist(b,p))[0];
   const x=q?q.x:p.x+Math.sin(p.a)*9,z=q?q.z:p.z+Math.cos(p.a)*9;
   p.threw=w.time;

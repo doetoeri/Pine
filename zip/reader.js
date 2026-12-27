@@ -23,17 +23,17 @@ function page(i){if(i===16)return goto('photo');show({mode:'page',i})}
 function key(k,i){return k+'-'+i}
 function fav(k,i){return log.fav.includes(key(k,i))}
 function zoomButton(id,alt){return '<button class="zoomPhoto" data-go="zoom:'+id+'"><img alt="'+esc(alt)+'" src="'+pic(id)+'"><span>＋ 확대</span></button>'}
-const labels=['선택 A','선택 B'];
-function chart(){
+let votes=[];const labels=['선택 A','선택 B'];
+function chart(){if(!votes.length)return "";
  return '<div class="scenario">가상 상황 · 실제 재산이나 채무와 무관합니다.</div><h3>둘 중 하나만 골라봐!</h3><div class="votes">'+labels.map((a,j)=>button('vote:'+j,'<b>'+('AB'[j])+'</b>'+a,cur.choice===j?'chosen':'')).join('')+'</div><div class="stat">'+tag('설문 32표　/　익명 집계')+
- [20,12].map((n,j)=>'<div class="statline"><span>'+labels[j]+'</span><b>'+n+'표　'+(n/32*100)+'%</b></div><div class="meter"><div style="width:'+n/32*100+'%;background:'+(j?'#ffb729':'#fb5836')+'"></div></div>').join('')+
- '<div class="blocks">'+Array.from({length:32},(_,j)=>'<i style="background:'+(j<20?'#fb5836':'#ffb729')+'"></i>').join('')+'</div><small>'+(cur.choice==null?'선택해 보세요.':'내 선택 '+('AB'[cur.choice])+' · '+[62.5,37.5][cur.choice]+'%와 같은 선택')+'　내 선택은 통계에 반영되지 않습니다.</small></div>'
+ votes.map((n,j)=>'<div class="statline"><span>'+labels[j]+'</span><b>'+n+'표　'+(n/32*100)+'%</b></div><div class="meter"><div style="width:'+n/32*100+'%;background:'+(j?'#ffb729':'#fb5836')+'"></div></div>').join('')+
+ '<div class="blocks">'+Array.from({length:32},(_,j)=>'<i style="background:'+(j<votes[0]?'#fb5836':'#ffb729')+'"></i>').join('')+'</div><small>'+(cur.choice==null?'선택해 보세요.':'내 선택 '+('AB'[cur.choice])+' · '+(votes[cur.choice]/32*100)+'%와 같은 선택')+'　내 선택은 통계에 반영되지 않습니다.</small></div>'
 }
 function tile(k,row,i){let [pg,name,txt,label]=row,num=pad(i+1),seen=done(k,i),v=seen?' read':'';
  let inner=({
  post:()=>'<span class="flap"></span><b>'+num+'</b><small>'+ (seen?'읽음':'Dear 1–8,')+'</small>',
- market:()=>'<b>'+num+'</b>'+esc(txt),books:()=>'<small>PICKS　/　'+num+'</small><b>'+esc(label)+'</b><span>'+name+'</span>',
- art:()=>'<div>'+(i<2?'<img alt="" src="'+pic('tart'+i)+'">':'<span class="poem">보석함 속<br>돌멩이 하나</span>')+'</div><b>'+esc(label.replace('제목: ',''))+'</b><small>'+name+'</small>',
+ market:()=>'<b>'+num+'</b>'+esc(txt),books:()=>'<small>PICKS　/　'+num+'</small><b>'+esc(label)+'</b><span>'+esc(name)+'</span>',
+ art:()=>'<div>'+(i<2?'<img alt="" src="'+pic('tart'+i)+'">':'<span class="poem">우리의<br>작품</span>')+'</div><b>'+esc(label.replace('제목: ',''))+'</b><small>'+esc(name)+'</small>',
  photo:()=>'<img alt="" src="'+pic('tphoto'+i)+'"><b>'+num+'</b>',
  observatory:()=>'<span>✦</span><b>'+num+'</b>'
  })[k]();
@@ -112,5 +112,5 @@ function route(cmd){let [op,arg]=cmd.split(':'),{k,i,mode}=cur;
  }}
 root.addEventListener('click',e=>{let cmd=e.target.closest('[data-go]')?.dataset.go;if(cmd)route(cmd);else if(e.target===root)close()});
 window.addEventListener('keydown',e=>{if(!root.open)return;e.stopImmediatePropagation();if(e.key==='Escape'){e.preventDefault();prev()}else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){let r=e.key==='ArrowRight';if(cur.mode==='card')route(r?'delta:1':'delta:-1');if(cur.mode==='page')route(r?'pgnext':'pgprev')}else if(cur.mode==='zoom'&&['-','+','='].includes(e.key))route(e.key==='-'?'less':'plus')},true);
-return {attach(a,b,l){Object.assign(cards,a);Object.assign(assets,b);if(l)labels.splice(0,2,...l.map(esc))},connect:x=>engine=x,open:(k,f)=>Winter.openBook(()=>{finish=f;if(k)goto(k);else show({mode:'home'})}),log,save,speed}
+return {attach(a,b,l,v){votes=v;Object.assign(cards,a);Object.assign(assets,b);if(l)labels.splice(0,2,...l.map(esc))},connect:x=>engine=x,open:(k,f)=>Winter.openBook(()=>{finish=f;if(k)goto(k);else show({mode:'home'})}),log,save,speed}
 })();

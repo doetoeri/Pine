@@ -39,7 +39,8 @@ const Winter=(()=>{
     accepted[key]=rows[key];
    }
    const labels=source.match(/const labels=\['([^'\n]*)','([^'\n]*)'\]/);
-   LibraryGame.attach(accepted,pics,labels?.slice(1));
+   const votes=source.match(/\[(\d+),(\d+)\]\.map\(\(n,j\)=>.?<div class="statline"/)?.slice(1).map(Number)||[];
+   LibraryGame.attach(accepted,pics,labels?.slice(1),votes);
    // Only base64 font bytes from the original are accepted. No imported scripts or HTML run.
    for(const m of source.matchAll(/@font-face\{font-family:"?(Issue8-[a-z]+|Manuscript)"?;src:url\((data:font\/woff2?;base64,[\w+/=]+)\)/g)){
     const f=new FontFace(m[1],'url('+m[2]+')');document.fonts.add(f);f.load().catch(()=>{});
@@ -165,6 +166,7 @@ const Winter=(()=>{
   lastSent=key;sentTime=now;inflight=true;
   const ev=action;action={};
   api({...data,...ev,nonce:session.nonce,num:++num}).then(r=>{
+   if(r.echo)receive(r.echo);
    if(r.throttled){lastSent='';action={...ev,...action}}
   }).catch(e=>{
    lastSent='';

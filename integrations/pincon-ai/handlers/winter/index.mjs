@@ -13,7 +13,17 @@ export function makeHandler({requireProfile,firestore,origins}){
  const cache=new Map(), watchers=new Set(), queue=[];
  let unsubscribe,timer,busy=false;
  const ref=()=>firestore().doc('schools/gochon-high/issue8Winter/2026-1-8-v1');
- const send=(res,payload)=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(payload)+'\n\n')};
+ // Some webviews hold small stream frames until the next heartbeat.
+ const send=(res,payload)=>{
+  if(res.destroyed||res.writableEnded)return;
+  const body='data: '+JSON.stringify(payload)+'\n\n';
+  res.write(body);
+  res.flush?.();
+  if(!res.winterFlush)res.winterFlush=setTimeout(()=>{
+   res.winterFlush=null;
+   if(!res.destroyed&&!res.writableEnded){res.write(': frame\n\n');res.flush?.()}
+  },55)
+ };
  const schedule=()=>{if(!busy&&!timer&&queue.length)timer=setTimeout(flush,75)};
  async function flush(){
   busy=true;timer=null;
@@ -106,13 +116,16 @@ export function makeHandler({requireProfile,firestore,origins}){
    if(op==='stream'){
     const snap=await ref().get();
     if(snap.data()?.people?.[id]?.nonce!==cmd.nonce)return sends(res,409,{error:'expired'});
-    return stream(res,id,cmd.nonce)
+    const closed=new Promise(done=>{res.once('close',done);res.once('finish',done)});
+    stream(res,id,cmd.nonce);
+    send(res,packet(snap.data()));
+    return await closed
    }
    if(!['input','leave'].includes(op))return sends(res,400,{error:'op'});
    if(op==='input'&&Date.now()-(actor.recent||0)<75)return sends(res,202,{throttled:true});
    actor.recent=Date.now();
    const {accepted,world}=await update({...cmd,id});
-   return sends(res,accepted?200:409,accepted?{rev:world.rev}:{error:'expired'});
+   return sends(res,accepted?200:409,accepted?{rev:world.rev,echo:packet(world)}:{error:'expired'});
   }catch(err){
    if(!res.headersSent)return sends(res,[401,403,429].includes(err?.status)?err.status:503,{error:'unavailable'});
    res.end()
