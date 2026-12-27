@@ -128,7 +128,7 @@ const Winter=(()=>{
  }
  function receive(state,initial=false){
   if(state.rev<=revision)return;
-  revision=state.rev;world=state;
+  revision=state.rev;world=state;env.anchors(state);
   const self=state.people.find(r=>r[0]===session.id);
   if(self){
    if(self[7]||locked)env.follow(self);
@@ -142,13 +142,17 @@ const Winter=(()=>{
    if(ev.kind==='wave')gestures.set(ev.who,[icons[ev.icon],performance.now()+1850]);
    if(ev.kind==='snap'&&mine&&self)env.follow(self,true);
    if(ev.kind==='space'&&mine){roll(false);env.notice('조금 더 넓은 곳에서 다시 굴려 보세요.')}
-   if(ev.kind==='throw'){env.projectile(ev);if(mine)setTimeout(()=>{lastSent='';sentTime=-500;send()},ev.duration+35)}
+   if(ev.kind==='throw'){
+    env.projectile(ev);
+    const likelyTarget=Math.hypot(env.pos.x-ev.tx,env.pos.z-ev.tz)<1.6;
+    if(mine||likelyTarget)setTimeout(()=>{lastSent='';sentTime=-500;send()},ev.duration+(mine?35:85))
+   }
    if(ev.kind==='hit'&&ev.who){
     gestures.set(ev.who,['❄️',performance.now()+1000]);
     if(mine)env.notice('눈을 맞았어요!');else if(ev.from===session.id)env.notice('명중!')
    }
    if(ev.kind==='finish'){
-    if(ev.ball===focusBall){roll(false);locked=false;env.follow(self)}
+    if(ev.ball===focusBall){focusBall=0;locked=false;env.follow(self);roll(false)}
     const b=state.balls.find(x=>x.id===ev.ball);if(b)env.burst(b);
     env.notice(ev.count===1?'눈사람 완성!':ev.count+'명이 함께 만든 눈사람 완성!')
    }
@@ -160,9 +164,10 @@ const Winter=(()=>{
   const m=gate.open?'read':env.mode(),p=env.pos;
   if(m!=='play')rolling=false;
   const [dx,dz]=env.steer(),data={op:'input',mode:m,push:rolling,dx:f2(dx),dz:f2(dz)};
-  if(!locked)Object.assign(data,{x:f2(p.x),y:f2(p.y),z:f2(p.z),a:f2(env.heading())});
+  if(!locked&&!env.settling())Object.assign(data,{x:f2(p.x),y:f2(p.y),z:f2(p.z),a:f2(env.heading())});
   const key=JSON.stringify(data),now=performance.now();
-  if(now-sentTime<115||!Object.keys(action).length&&now-sentTime<(rolling?320:key!==lastSent?225:8500))return;
+  const changed=key!==lastSent;
+  if(now-sentTime<115||!Object.keys(action).length&&now-sentTime<(rolling?(changed?140:320):changed?225:8500))return;
   lastSent=key;sentTime=now;inflight=true;
   const ev=action;action={};
   api({...data,...ev,nonce:session.nonce,num:++num}).then(r=>{
@@ -278,7 +283,7 @@ const Winter=(()=>{
    if(!tag){tag=document.createElement('span');layers.append(tag);labels.set(id,tag)}
    const p=new Vec(x,y,z).project(ctx.cam);
    tag.hidden=Math.abs(p.x)>1||Math.abs(p.y)>1||ctx.mode()!=='play';
-   tag.textContent=text;tag.className=style;tag.style.backgroundColor=color;
+   if(tag.textContent!==text)tag.textContent=text;if(tag.className!==style)tag.className=style;if(tag.dataset.tone!==color){tag.style.backgroundColor=color;tag.dataset.tone=color}
    tag.style.transform='translate('+Math.round(innerWidth*(p.x+1)/2)+'px,'+Math.round(innerHeight*(1-p.y)/2)+'px) translate(-50%,-100%)'
   }
   function scatter(x,y,z,n,party){
@@ -288,11 +293,53 @@ const Winter=(()=>{
     particles.push({id:'p'+Math.random(),x,y,z,t:0,v:2+Math.random()*3,dx:Math.cos(a)*(1+Math.random()*2),dz:Math.sin(a)*2,c:party?coats[i%8]:white})
    }
   }
+  // Snapshot arrival can be uneven. Use a filtered server clock, not the packet
+  // cadence, for motion. The server owns collisions, steering and completion.
+  let anchor=null,clockOffset=null,nowServer=0,arrived=0;
+  const motion=new Map();
+  ctx.anchors=state=>{
+   arrived=performance.now();
+   const sample=state.time-arrived;
+   if(clockOffset===null||Math.abs(sample-clockOffset)>2000)clockOffset=sample;
+   else clockOffset+=Math.max(-8,Math.min(24,(sample-clockOffset)*(sample>clockOffset?.28:.035)));
+   motion.clear();
+   for(const b of state.balls){
+    if(!b.push||b.done)continue;
+    let a=b.heading;
+    if(!Number.isFinite(a)){
+     const members=state.people.filter(row=>row[7]===b.id);
+     a=Math.atan2(members.reduce((v,r)=>v+Math.sin(r[5]),0),members.reduce((v,r)=>v+Math.cos(r[5]),0))
+    }
+    const speed=Math.min(4.75,1.75+1.05*(b.push-1));
+    motion.set(b.id,{start:b.travel??b.progress*.21,speed,sin:Math.sin(a),cos:Math.cos(a),dx:0,dz:0,step:0});
+   }
+  };
+  ctx.settling=()=>!!anchor;
   ctx.follow=(row,snap=false)=>{
    if(!row)return;
-   ctx.pos.set(row[2],row[3],row[4]);ctx.setHeading(row[5]);
-   if(snap)ctx.pan.copy(ctx.pos)
+   if(!snap){anchor=row;return}
+   anchor=null;ctx.pos.set(row[2],row[3],row[4]);ctx.setHeading(row[5]);ctx.pan.copy(ctx.pos)
   };
+  const scratch=new Vec();
+  function sampleMotion(t){
+   // Continue through small gaps, then come to rest if communication stops.
+   nowServer=t+(clockOffset||0);
+   const age=Math.min(.78,Math.max(0,(nowServer-world.time)/1000));
+   const lead=age<.52?age:.52+(age-.52)*(1-(age-.52)/.52);
+   for(const v of motion.values()){
+    v.step=Math.max(0,Math.min(21-v.start,v.speed*lead));
+    v.dx=v.sin*v.step;v.dz=v.cos*v.step;
+   }
+  }
+  function followPosition(pos,x,y,z,id,amount){
+   const v=motion.get(id);
+   scratch.set(x+(v?.dx||0),y,z+(v?.dz||0));
+   const dist=pos.distanceTo(scratch);
+   if(dist>14||dist<.004)pos.copy(scratch);
+   else pos.lerp(scratch,Math.min(amount,Math.max(.01,dtStep/dist)));
+   return dist
+  }
+  let dtStep=.1;
   ctx.projectile=ev=>{
    const g=get('orb');g.scale.setScalar(.265);flying.push({ev,g,born:performance.now()})
   };
@@ -306,10 +353,21 @@ const Winter=(()=>{
   function tick(dt){
    if(!session)return;
    const t=performance.now(),time=t/1000,mode=ctx.mode(),visible=['play','map','boat'].includes(mode);
-   const smooth=1-Math.exp(-11*dt);
+   sampleMotion(t);dtStep=Math.min(1.1,dt*12);
+   const smooth=1-Math.exp(-10*dt);
    let moving=false;
    if(t-last>300){renderHud();last=t}
-   if(locked){ctx.pan.lerp(ctx.pos,1-Math.exp(-8*dt));animateFriend(root.hero,time,true);moving=true}
+   if(anchor){
+    const row=anchor;
+    const distance=followPosition(ctx.pos,row[2],row[3],row[4],row[7],smooth);
+    const diff=row[5]-ctx.heading();
+    ctx.setHeading(ctx.heading()+Math.atan2(Math.sin(diff),Math.cos(diff))*smooth);
+    animateFriend(root.hero,time,locked||distance>.07);moving=true;
+    if(!locked&&distance<.025){
+     ctx.pos.set(row[2],row[3],row[4]);ctx.setHeading(row[5]);anchor=null;
+     animateFriend(root.hero,time,false)
+    }
+   }
    const active=new Set();
    for(const row of world.people){
     const [id,seat,x,y,z,ang]=row;
@@ -318,8 +376,7 @@ const Winter=(()=>{
     let g=friends.get(id);
     if(!g){g=get('friend'+seat%coats.length);friends.set(id,g);g.position.set(x,y,z)}
     g.visible=visible&&net;
-    const distance=Math.hypot(g.position.x-x,g.position.z-z);
-    g.position.lerp(new Vec(x,y,z),distance>10?1:smooth);
+    const distance=followPosition(g.position,x,y,z,row[7],smooth);
     g.rotation.y+=Math.atan2(Math.sin(ang-g.rotation.y),Math.cos(ang-g.rotation.y))*smooth;
     animateFriend(g.userData.friend,time,distance>.07);
     if(distance>.01)moving=true
@@ -328,19 +385,21 @@ const Winter=(()=>{
    const present=new Set();
    for(const b of world.balls){
     present.add(b.id);let g=models.get(b.id);
-    const type=b.done?'man':'orb',r=b.done?0:.58+.83*b.progress/100;
+    const type=b.done?'man':'orb',mv=motion.get(b.id);
+    const travel=(b.travel??b.progress*.21)+(mv?.step||0);
+    const r=b.done?0:.58+.83*travel/21;
     if(g&&g.userData.type!==type){release(g);g=null}
     if(!g){
-     g=get(type);g.position.set(b.x,b.y+r,b.z);g.userData.born=t;
+     g=get(type);g.position.set(b.x,b.y+r,b.z);g.userData.born=t;g.userData.travel=travel;
      models.set(b.id,g)
     }
     g.visible=visible;
-    const dest=new Vec(b.x,b.y+r,b.z);
-    if(g.position.distanceTo(dest)>.009)moving=true;
-    g.position.lerp(dest,smooth);
+    const distance=followPosition(g.position,b.x,b.y+r,b.z,b.id,smooth);
+    if(distance>.005||mv)moving=true;
+    g.userData.travel+=(travel-g.userData.travel)*smooth;
     const phase=Math.min(1,(t-g.userData.born)/560);
-    g.scale.setScalar(b.done?(ctx.quiet?1:1-.58*(1-phase)**2+.11*Math.sin(phase*Math.PI)):r);
-    if(!b.done){g.rotation.z=-b.progress*.11;g.rotation.x=b.progress*.087}
+    g.scale.setScalar(b.done?(ctx.quiet?1:1-.58*(1-phase)**2+.11*Math.sin(phase*Math.PI)):.58+.83*g.userData.travel/21);
+    if(!b.done){g.rotation.z=-g.userData.travel*.52;g.rotation.x=g.userData.travel*.41}
     if(phase<1)moving=true
    }
    for(const [id,g] of models)if(!present.has(id)){release(g);models.delete(id);fade('b'+id)}
@@ -375,7 +434,7 @@ const Winter=(()=>{
    }
    for(const q of particles)float(q.id,'',q.x+q.dx*q.t,q.y+q.v*q.t-5*q.t*q.t,q.z+q.dz*q.t,q.c,'flake')
   }
-  return {tick,project,locked:()=>locked||rolling}
+  return {tick,project,locked:()=>locked||rolling||!!anchor}
  }
  return {install,coats,openBook,hasBook:()=>book,online:()=>!!session,enter:()=>session?env.play():signIn(()=>env.play())}
 })();

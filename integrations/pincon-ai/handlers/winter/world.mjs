@@ -143,5 +143,5 @@ export function reduce(w,commands,now){
 export function packet(w){
  return {rev:w.rev,time:w.time,events:w.events,
  people:Object.values(w.people).filter(p=>p.mode!=='cover').map(p=>[p.id,p.seat,fix(p.x),fix(p.y),fix(p.z),fix(p.a),p.mode,p.ball]),
- balls:w.balls.map(b=>({id:b.id,x:fix(b.x),y:fix(b.y),z:fix(b.z),progress:b.progress,push:b.push,helpers:b.helpers.length,done:b.done}))}
+ balls:w.balls.map(b=>({id:b.id,x:fix(b.x),y:fix(b.y),z:fix(b.z),travel:fix(b.d),heading:fix(b.a),progress:b.progress,push:b.push,helpers:b.helpers.length,done:b.done}))}
 }
