@@ -20,6 +20,7 @@ import { sendJson } from "../lib/request.mjs";
 
 // Keep account and class-operation endpoints in one Vercel Function. The public URLs stay stable through vercel.json rewrites.
 const ROUTES = Object.freeze({
+  winter: async (req,res) => (await import('../handlers/winter/pincon.mjs')).default(req,res),
   palban: async (req, res) => (await import("../handlers/class-ops/palban.mjs")).default(req, res),
   "palban-practice": async (req, res) => (await import("../handlers/class-ops/palban.mjs")).default(req, res, { practice: true }),
   "account-session": accountSession,
