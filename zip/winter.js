@@ -141,7 +141,7 @@ const Winter=(()=>{
    if(ev.kind==='wave')gestures.set(ev.who,[icons[ev.icon],performance.now()+1850]);
    if(ev.kind==='snap'&&mine&&self)env.follow(self,true);
    if(ev.kind==='space'&&mine){roll(false);env.notice('조금 더 넓은 곳에서 다시 굴려 보세요.')}
-   if(ev.kind==='throw')env.projectile(ev);
+   if(ev.kind==='throw'){env.projectile(ev);if(mine)setTimeout(()=>{lastSent='';sentTime=-500;send()},ev.duration+35)}
    if(ev.kind==='hit'&&ev.who){
     gestures.set(ev.who,['❄️',performance.now()+1000]);
     if(mine)env.notice('눈을 맞았어요!');else if(ev.from===session.id)env.notice('명중!')
@@ -161,7 +161,7 @@ const Winter=(()=>{
   const [dx,dz]=env.steer(),data={op:'input',mode:m,push:rolling,dx:f2(dx),dz:f2(dz)};
   if(!locked)Object.assign(data,{x:f2(p.x),y:f2(p.y),z:f2(p.z),a:f2(env.heading())});
   const key=JSON.stringify(data),now=performance.now();
-  if(!Object.keys(action).length&&now-sentTime<(rolling?320:key!==lastSent?225:8500))return;
+  if(now-sentTime<115||!Object.keys(action).length&&now-sentTime<(rolling?320:key!==lastSent?225:8500))return;
   lastSent=key;sentTime=now;inflight=true;
   const ev=action;action={};
   api({...data,...ev,nonce:session.nonce,num:++num}).then(r=>{
@@ -173,7 +173,7 @@ const Winter=(()=>{
   }).finally(()=>{inflight=false})
  }
  setInterval(send,75);
- addEventListener('pagehide',()=>{if(session){disconnect=true;controller?.abort();api({op:'leave',nonce:session.nonce,num:++num},false,true).catch(()=>{})}});
+ addEventListener('pagehide',()=>{if(session&&!disconnect){disconnect=true;controller?.abort();api({op:'leave',nonce:session.nonce,num:++num},false,true).catch(()=>{})}});
  addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
  function renderHud(){
   by('population').textContent=net?'접속 '+world.people.length+'명':'다시 연결 중';
@@ -209,7 +209,7 @@ const Winter=(()=>{
   panel('함께 걷기','내 별명은 '+names[session.me[0]]+'입니다. '+(others.length?'친구를 누르면 그 위치로 걸어갑니다.':'친구가 오기 전에도 눈사람을 만들 수 있어요.'),'roster');
   const add=(label,fn)=>{let btn=document.createElement('button');btn.textContent=label;btn.onclick=fn;roster.append(btn)};
   for(const q of others)add(names[q[1]]+'　·　'+(q[6]==='boat'?'항해 중':q[7]?'눈 굴리는 중':q[2]<0?'서도':'동도'),()=>{gate.close();if(q[6]!=='boat')env.route(q[2],q[4])});
-  add('문집 열기',()=>{gate.close();LibraryGame.open()});add('마을 나가기',()=>location.reload())
+  add('문집 열기',()=>{gate.close();LibraryGame.open()});add('마을 나가기',async()=>{disconnect=true;controller?.abort();try{await api({op:'leave',nonce:session.nonce,num:++num})}catch{}location.reload()})
  };
  addEventListener('keydown',e=>{
   if(!env||gate.open||e.metaKey||e.ctrlKey||e.altKey||env.mode()!=='play'||e.repeat)return;
@@ -295,8 +295,7 @@ const Winter=(()=>{
    const g=get('orb');g.scale.setScalar(.265);flying.push({ev,g,born:performance.now()})
   };
   ctx.burst=b=>scatter(b.x,b.y+3.9,b.z,30,true);
-  let last=0,heroOriginal=root.hero.body.children.find(o=>o.isMesh);
-  const heroTints={};
+  let last=0;
   function animateFriend(f,beat,walking){
    const step=walking&&!ctx.quiet?Math.sin(beat*10.5):0;
    f.body.position.y=.105*Math.abs(step);f.p.userData.bob=f.body.position.y;
