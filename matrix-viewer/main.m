@@ -59,7 +59,7 @@ static UIBarButtonItem *space(void){return [[UIBarButtonItem alloc]initWithBarBu
  CGFloat _widthFraction;
 }
 - (void)setLeft:(UINavigationController *)left right:(UINavigationController *)right{
- _left=left;_right=right;_widthFraction=.42;
+ _left=left;_right=right;_widthFraction=.26;
  for(UINavigationController *nav in @[_left,_right]){
   [self addChildViewController:nav];[self.view addSubview:nav.view];[nav didMoveToParentViewController:self];
  }
@@ -67,12 +67,12 @@ static UIBarButtonItem *space(void){return [[UIBarButtonItem alloc]initWithBarBu
 }
 - (void)viewDidLayoutSubviews{
  [super viewDidLayoutSubviews];CGRect b=self.view.bounds;
- CGFloat w=_widthFraction==0?0:MIN(450,MAX(285,floor(b.size.width*_widthFraction)));
+ CGFloat w=_widthFraction==0?0:MIN(360,MAX(204,floor(b.size.width*_widthFraction)));
  _left.view.hidden=w==0;_left.view.frame=CGRectMake(0,0,w,b.size.height);
  _right.view.frame=CGRectMake(w+(w?1:0),0,b.size.width-w-(w?1:0),b.size.height);
 }
 - (void)cycleWidth{
- _widthFraction=_widthFraction==0?.35:_widthFraction<.4?.42:_widthFraction<.45?.48:0;
+ _widthFraction=_widthFraction==0?.26:_widthFraction<.30?.35:0;
  [self.view setNeedsLayout];
 }
 - (BOOL)shouldAutorotate{return YES;}
@@ -91,7 +91,7 @@ static UIBarButtonItem *space(void){return [[UIBarButtonItem alloc]initWithBarBu
  NSMutableArray *files=[NSMutableArray array];
  for(NSString *dir in @[Path(@""),Path(@"Inbox")]){
   for(NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL]){
-   if([@[@"matrix",@"json"] containsObject:name.pathExtension.lowercaseString])[files addObject:[dir stringByAppendingPathComponent:name]];
+   if([@[@"matrix",@"json",@"txt"] containsObject:name.pathExtension.lowercaseString])[files addObject:[dir stringByAppendingPathComponent:name]];
   }
  }
  _paths=[files sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
@@ -142,10 +142,12 @@ static NSData *decodeBase64(NSString *s){
  UIViewController *sidebar;
  UITableView *table;
  UISearchBar *search;
- UISegmentedControl *filters,*mode;
+ UIButton *filterButton;
+ NSInteger filterIndex;
+ UISegmentedControl *mode;
  UIScrollView *scroll;
  MatrixPDF *paper;
- UIBarButtonItem *undo,*prev,*next,*right,*wrong,*options,*share,*width;
+ UIBarButtonItem *undo,*prev,*next,*right,*wrong,*options,*share,*width,*importantButton,*kingButton;
  BOOL fitNeeded;
  CGSize viewport;
 }
@@ -186,7 +188,7 @@ static NSData *decodeBase64(NSString *s){
  [engine stringByEvaluatingJavaScriptFromString:script];
  ready=[[engine stringByEvaluatingJavaScriptFromString:@"typeof invoke"] isEqual:@"function"];
  if(!ready){[self message:@"기록 엔진을 시작하지 못했습니다."];return;}
- if(pendingPath){NSString *p=pendingPath;pendingPath=nil;[self load:p startup:NO];}else [self restore];
+ if(pendingPath){NSString *p=pendingPath;pendingPath=nil;[self restore];[self load:p startup:NO];}else [self restore];
 }
 - (void)setup:(UIViewController *)left{
  engine=[[UIWebView alloc]initWithFrame:CGRectZero];engine.delegate=self;engine.hidden=YES;
@@ -199,10 +201,10 @@ static NSData *decodeBase64(NSString *s){
  search=[[UISearchBar alloc]initWithFrame:CGRectMake(0,0,bounds.size.width,44)];
  search.autoresizingMask=UIViewAutoresizingFlexibleWidth;search.placeholder=@"문제 번호, 단원, 메모";search.delegate=self;
  [sidebar.view addSubview:search];
- filters=[[UISegmentedControl alloc]initWithItems:@[@"전체",@"미풀이",@"오답",@"중요",@"2회+",@"복습"]];
- filters.frame=CGRectMake(6,48,bounds.size.width-12,30);filters.autoresizingMask=UIViewAutoresizingFlexibleWidth;
- filters.selectedSegmentIndex=0;[filters addTarget:self action:@selector(filter) forControlEvents:UIControlEventValueChanged];
- [sidebar.view addSubview:filters];sidebar.view.backgroundColor=[UIColor whiteColor];
+ filterButton=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+ filterButton.frame=CGRectMake(6,48,bounds.size.width-12,30);filterButton.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+ [self setFilterIndex:0];[filterButton addTarget:self action:@selector(filter) forControlEvents:UIControlEventTouchUpInside];
+ [sidebar.view addSubview:filterButton];sidebar.view.backgroundColor=[UIColor whiteColor];
  table=[[UITableView alloc]initWithFrame:CGRectMake(0,84,bounds.size.width,bounds.size.height-84) style:UITableViewStylePlain];
  table.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  table.delegate=self;table.dataSource=self;table.rowHeight=56;
@@ -215,15 +217,16 @@ static NSData *decodeBase64(NSString *s){
  scroll=[[UIScrollView alloc]initWithFrame:self.view.bounds];scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  scroll.maximumZoomScale=4;scroll.delegate=self;[self.view addSubview:scroll];
  paper=[MatrixPDF new];paper.backgroundColor=[UIColor whiteColor];[scroll addSubview:paper];
- mode=[[UISegmentedControl alloc]initWithItems:@[@"집중",@"전체"]];mode.selectedSegmentIndex=0;
+ mode=[[UISegmentedControl alloc]initWithItems:@[@"크게",@"전체"]];mode.selectedSegmentIndex=0;
  [mode addTarget:self action:@selector(refit) forControlEvents:UIControlEventValueChanged];
- width=button(@"폭",self,@selector(resize));
+ width=button(@"목록",self,@selector(resize));
  self.navigationItem.leftBarButtonItem=width;
  options=button(@"메모",self,@selector(edit));
  self.navigationItem.rightBarButtonItems=@[options,[[UIBarButtonItem alloc]initWithCustomView:mode]];
  right=button(@"맞음",self,@selector(mark:));wrong=button(@"틀림",self,@selector(mark:));undo=button(@"되돌리기",self,@selector(revert));
  prev=button(@"이전",self,@selector(step:));next=button(@"다음",self,@selector(step:));
- self.toolbarItems=@[prev,space(),right,space(),wrong,space(),undo,space(),next];
+ importantButton=button(@"중요",self,@selector(markPriority:));kingButton=button(@"왕중요",self,@selector(markPriority:));
+ self.toolbarItems=@[prev,space(),right,space(),wrong,space(),importantButton,kingButton,space(),undo,space(),next];
  [self.navigationController setToolbarHidden:NO animated:NO];
  [self show:nil];
 }
@@ -251,7 +254,7 @@ static NSData *decodeBase64(NSString *s){
  CGSize size=CGPDFPageGetBoxRect(paper.page,kCGPDFCropBox).size;
  if(CGPDFPageGetRotationAngle(paper.page)%180)size=CGSizeMake(size.height,size.width);
  if(paper.half)size.width/=2;
- CGFloat scale=MIN(b.width/size.width,b.height/size.height);
+ CGFloat scale=mode.selectedSegmentIndex==0?b.width/size.width:MIN(b.width/size.width,b.height/size.height);
  paper.frame=CGRectMake(0,0,size.width*scale,size.height*scale);
  scroll.contentSize=paper.bounds.size;scroll.contentOffset=CGPointZero;
  [self scrollViewDidZoom:scroll];[paper setNeedsDisplay];
@@ -264,8 +267,14 @@ static NSData *decodeBase64(NSString *s){
  NSUInteger i=has?[rows indexOfObject:key]:NSNotFound;
  prev.enabled=i!=NSNotFound&&i>0;next.enabled=i!=NSNotFound&&i+1<rows.count;
  right.enabled=wrong.enabled=options.enabled=mode.enabled=has;undo.enabled=previous!=nil;share.enabled=book!=nil;
+ NSInteger priorityLevel=[p[@"priority"] isKindOfClass:NSNumber.class]?[p[@"priority"] integerValue]:[p[@"important"] boolValue]?1:0;
+ importantButton.enabled=kingButton.enabled=has;
+ importantButton.title=priorityLevel==1?@"★ 중요":@"중요";
+ kingButton.title=priorityLevel==2?@"★★ 왕중요":@"왕중요";
+ importantButton.style=priorityLevel==1?UIBarButtonItemStyleDone:UIBarButtonItemStylePlain;
+ kingButton.style=priorityLevel==2?UIBarButtonItemStyleDone:UIBarButtonItemStylePlain;
  self.title=has?[NSString stringWithFormat:@"%@ · %@회",x[@"label"],p[@"attempts"]?:@0]:book?@"해당 문제 없음":@"교재 열기";
- self.navigationItem.prompt=has?[NSString stringWithFormat:@"교재 %@쪽   ·   PDF %@   ·   %@%@",[x[@"printedPage"] isKindOfClass:NSNumber.class]?x[@"printedPage"]:x[@"page"],x[@"page"],[p[@"last"] isEqual:@"wrong"]?@"틀림":[p[@"last"] isEqual:@"correct"]?@"맞음":@"결과 없음",[p[@"important"] boolValue]?@"   ★":@""]:book?@"다른 필터를 선택하세요.":@"왼쪽 열기에서 .matrix 교재를 선택하세요.";
+ self.navigationItem.prompt=has?[NSString stringWithFormat:@"교재 %@쪽   ·   PDF %@   ·   %@%@",[x[@"printedPage"] isKindOfClass:NSNumber.class]?x[@"printedPage"]:x[@"page"],x[@"page"],[p[@"last"] isEqual:@"wrong"]?@"틀림":[p[@"last"] isEqual:@"correct"]?@"맞음":@"결과 없음",priorityLevel==2?@"   ★★ 왕중요":priorityLevel==1?@"   ★ 중요":@""]:book?@"다른 필터를 선택하세요.":@"왼쪽 열기에서 .matrix 교재를 선택하세요.";
  paper.hidden=!has;
  CGPDFPageRef page=has?CGPDFDocumentGetPage(pdf,[x[@"page"] integerValue]):NULL;
  if(paper.page!=page){paper.page=page;[self refit];}
@@ -280,11 +289,20 @@ static NSData *decodeBase64(NSString *s){
 - (void)reload:(NSString *)wanted{
  if(!book)return;
  NSUInteger pos=selected?[rows indexOfObject:selected]:0;
- rows=[self run:@"list" args:@[book[@"items"],state,@(filters.selectedSegmentIndex),search.text?:@""]];
+ rows=[self run:@"list" args:@[book[@"items"],state,@(filterIndex),search.text?:@""]];
  [table reloadData];sidebar.title=[NSString stringWithFormat:@"%lu문항",(unsigned long)rows.count];
  [self show:wanted&&[rows containsObject:wanted]?wanted:rows.count?rows[MIN(pos==NSNotFound?0:pos,rows.count-1)]:nil];
 }
-- (void)filter{[search resignFirstResponder];selected=nil;[self reload:nil];}
+- (NSArray *)filterNames{return @[@"전체",@"미풀이",@"오답",@"중요 이상",@"2회 이상",@"복습",@"왕중요"];}
+- (void)setFilterIndex:(NSInteger)i{
+ filterIndex=i;[filterButton setTitle:[NSString stringWithFormat:@"%@ ▾",[self filterNames][i]] forState:UIControlStateNormal];
+}
+- (void)filter{
+ if(!book)return;[search resignFirstResponder];
+ [self alert:@"문제 필터" message:nil buttons:[self filterNames] text:nil handler:^(NSInteger i,UIAlertView *a){
+  if(i){[self setFilterIndex:i-1];selected=nil;[self reload:nil];}
+ }];
+}
 - (void)searchBar:(UISearchBar *)s textDidChange:(NSString *)q{selected=nil;[self reload:nil];}
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s{[s resignFirstResponder];}
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section{return rows.count;}
@@ -293,7 +311,7 @@ static NSData *decodeBase64(NSString *s){
  if(!c)c=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
  NSString *k=rows[path.row];NSDictionary *x=byID[k],*p=state[@"progress"][k];
  c.indentationLevel=[x[@"parentId"] isKindOfClass:NSString.class]?1:0;
- c.textLabel.text=[NSString stringWithFormat:@"%@%@",[p[@"important"] boolValue]?@"★ ":@"",x[@"label"]];
+ c.textLabel.text=[NSString stringWithFormat:@"%@%@",[p[@"priority"] integerValue]==2?@"★★ ":[p[@"important"] boolValue]?@"★ ":@"",x[@"label"]];
  c.detailTextLabel.text=[NSString stringWithFormat:@"%@쪽 · %@회%@%@%@",[x[@"printedPage"] isKindOfClass:NSNumber.class]?x[@"printedPage"]:x[@"page"],p[@"attempts"]?:@0,[p[@"last"] isEqual:@"wrong"]?@" · 틀림":[p[@"last"] isEqual:@"correct"]?@" · 맞음":@"",[p[@"everWrong"] boolValue]?([p[@"resolved"] boolValue]?@" · 복습 완료":@" · 복습"):@"",[p[@"memo"] length]?@" · 메모":@""];
  return c;
 }
@@ -308,27 +326,33 @@ static NSData *decodeBase64(NSString *s){
   [self message:s?@"저장 실패. 이전 기록을 유지했습니다. 저장 공간을 확인하세요.":lastError];return NO;
  }return YES;
 }
-- (void)change:(NSString *)action value:(NSString *)value{
+- (void)change:(NSString *)action value:(id)value{
  if(!selected)return;
  NSDictionary *s=[self run:@"change" args:@[state,selected,action,value?:@""]];
  if(![self save:s prior:state path:storage])return;
  previous=state;beforeID=selected;state=s;[self reload:selected];
 }
 - (void)mark:(UIBarButtonItem *)sender{[self change:sender==right?@"right":@"wrong" value:nil];}
+- (void)markPriority:(UIBarButtonItem *)sender{
+ if(!selected)return;
+ NSDictionary *p=state[@"progress"][selected];
+ NSInteger current=[p[@"priority"] isKindOfClass:NSNumber.class]?[p[@"priority"] integerValue]:[p[@"important"] boolValue]?1:0;
+ NSInteger requested=sender==kingButton?2:1;
+ [self change:@"priority" value:@(current==requested?0:requested)];
+}
 - (void)revert{
  if(!previous||![self save:previous prior:state path:storage])return;
  state=previous;previous=nil;
- if(![rows containsObject:beforeID]){filters.selectedSegmentIndex=0;search.text=@"";}
+ if(![rows containsObject:beforeID]){[self setFilterIndex:0];search.text=@"";}
  [self reload:beforeID];
 }
 - (void)edit{
  NSDictionary *p=state[@"progress"][selected];
- NSMutableArray *buttons=[NSMutableArray arrayWithObjects:@"메모 저장",[p[@"important"] boolValue]?@"중요 해제":@"중요 표시",nil];
+ NSMutableArray *buttons=[NSMutableArray arrayWithObject:@"메모 저장"];
  if([p[@"everWrong"] boolValue])[buttons addObject:[p[@"resolved"] boolValue]?@"다시 복습":@"복습 완료"];
  [self alert:byID[selected][@"label"] message:@"메모는 2,000자까지 저장됩니다." buttons:buttons text:p[@"memo"]?:@"" handler:^(NSInteger i,UIAlertView *a){
   if(i==1)[self change:@"memo" value:[a textFieldAtIndex:0].text];
-  else if(i==2)[self change:@"star" value:nil];
-  else if(i==3)[self change:@"done" value:nil];
+  else if(i==2)[self change:@"done" value:nil];
  }];
 }
 - (void)open{
@@ -354,7 +378,7 @@ static NSData *decodeBase64(NSString *s){
  return [self run:@"read" args:@[d,index,@NO]];
 }
 - (void)install:(NSDictionary *)s{
- state=s;previous=nil;filters.selectedSegmentIndex=0;search.text=@"";
+ state=s;previous=nil;[self setFilterIndex:0];search.text=@"";
  NSString *k=[[NSUserDefaults standardUserDefaults]stringForKey:storage];
  [self reload:k&&byID[k]?k:s[@"current"]];
 }
@@ -366,7 +390,7 @@ static NSData *decodeBase64(NSString *s){
  NSData *raw=[NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
  id d=decode(raw);
  if(![d isKindOfClass:NSDictionary.class]){[self message:@"읽을 수 없는 파일입니다."];return;}
- if(!startup&&[path.pathExtension.lowercaseString isEqual:@"json"]){
+ if(!startup&&([d[@"format"] isEqual:@"MATRIX-ALG-3"]||[d[@"format"] isEqual:@"MATRIX-ALG-1"])){
   if(![book[@"id"] isEqual:@"matrix-algebra-exponents"]){[self message:@"먼저 MATRIX 대수 1. 지수 교재를 여세요."];return;}
   NSDictionary *incoming=[self run:@"read" args:@[d,byID,@YES]];
   if(!incoming){[self message:lastError];return;}
@@ -445,7 +469,7 @@ static NSData *decodeBase64(NSString *s){
  BOOL isAlgebra=[book[@"id"] isEqual:@"matrix-algebra-exponents"];
  NSDictionary *backup=[self snapshot:[storage stringByAppendingString:@".bak"] index:byID];
  NSMutableArray *buttons=[NSMutableArray arrayWithObject:@"교재와 기록 (.matrix)"];
- if(isAlgebra)[buttons addObject:@"휴대폰 기록 (.json)"];
+ if(isAlgebra)[buttons addObject:@"HTML / 휴대폰 기록 (.json)"];
  if(backup)[buttons addObject:@"직전 저장본으로 복구"];
  [self alert:book[@"title"] message:nil buttons:buttons text:nil handler:^(NSInteger i,UIAlertView *a){
   if(i==1)[self exportPhone:NO];
