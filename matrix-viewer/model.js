@@ -1,4 +1,4 @@
-// ES5, JavaScriptCore on iOS 9. All public mutations return new snapshots.
+// ES5, local UIWebView on iOS 6. All public mutations return new snapshots.
 var Matrix=(function(){
 'use strict';
 var algebra='matrix-algebra-exponents', limit=9007199254740991;
@@ -9,24 +9,38 @@ function num(x){return typeof x==='number'&&x>=0&&x<=limit&&Math.floor(x)===x;}
 function fields(r,keys){keys.forEach(function(k){check(r[k]===undefined||typeof r[k]==='boolean');});}
 function copy(x){return JSON.parse(JSON.stringify(x));}
 function text(s){check(s===undefined||typeof s==='string'&&s.length<=2000);return s||'';}
+function validPriority(x){return x===0||x===1||x===2;}
+function priority(p,flag){return validPriority(p.priority)?p.priority:p[flag]?1:0;}
 function legacy(r){
  check(obj(r)&&num(r.c)&&(!('last' in r)||['','right','miss'].indexOf(r.last)>=0));
- fields(r,['i','w','done']);
- return {c:r.c,w:!!r.w,i:!!r.i,n:text(r.n),done:!!r.done,last:r.last||''};
+ fields(r,['i','w','done']);check(r.priority===undefined||validPriority(r.priority));
+ var out={c:r.c,w:!!r.w,i:priority(r,'i')>0,n:text(r.n),done:!!r.done,last:r.last||''};
+ if(validPriority(r.priority))out.priority=r.priority;
+ return out;
 }
 function from(r){
  r=legacy(r);
  var p={attempts:r.c,everWrong:r.w,important:r.i,memo:r.n,resolved:r.done,last:r.last==='miss'?'wrong':r.last==='right'?'correct':'unknown',legacyV4:r};
+ if(validPriority(r.priority))p.priority=r.priority;
  if(!r.c)p.correct=0;
  return p;
 }
-function phone(p){return {c:p.attempts,w:p.everWrong,i:p.important,n:p.memo,done:p.resolved,last:p.last==='wrong'?'miss':p.last==='correct'?'right':''};}
+function phone(p){var r={c:p.attempts,w:p.everWrong,i:priority(p,'important')>0,n:p.memo,done:p.resolved,last:p.last==='wrong'?'miss':p.last==='correct'?'right':''};if(validPriority(p.priority))r.priority=p.priority;return r;}
+// An older backup can express marked/unmarked but cannot tell level 1 from level 2.
+function preserveLevel(old,next,flag){
+ if(old&&priority(old,flag)===2&&next.priority===undefined&&next[flag]){next=copy(next);next.priority=2;next[flag]=true;}
+ return next;
+}
+function sameLevelRecord(x,y,flag){
+ var a=copy(x),b=copy(y);a.priority=priority(a,flag);b.priority=priority(b,flag);
+ return JSON.stringify(a)===JSON.stringify(b);
+}
 function nativeRecord(p){
  check(obj(p)&&num(p.attempts)&&['correct','wrong','unknown'].indexOf(p.last)>=0);
- fields(p,['everWrong','important','resolved']);
+ fields(p,['everWrong','important','resolved']);check(p.priority===undefined||validPriority(p.priority));
  if('correct' in p)check(num(p.correct)&&p.correct<=p.attempts);
  var r=copy(p);
- r.memo=text(p.memo);r.important=!!p.important;
+ r.memo=text(p.memo);r.important=priority(p,'important')>0;
  r.everWrong=p.everWrong===undefined?(p.last==='wrong'||p.correct<p.attempts):p.everWrong;
  r.resolved=p.resolved===undefined?r.everWrong&&p.last==='correct':p.resolved;
  return r;
@@ -70,10 +84,11 @@ function merge(local,remote,replace){
   Object.keys(src).forEach(function(k){
    var x=dst[k],y=src[k];
    if(!x){dst[k]=y;return;}
-   if(isNative&&JSON.stringify(phone(x))===JSON.stringify(phone(y))){
+   y=preserveLevel(x,y,isNative?'important':'i');
+   if(isNative&&sameLevelRecord(phone(x),phone(y),'i')){
     if(y.correct===undefined||x.correct===y.correct)return;
     if(x.correct===undefined){dst[k]=y;return;}
-   }else if(!isNative&&JSON.stringify(x)===JSON.stringify(y))return;
+   }else if(!isNative&&sameLevelRecord(x,y,'i'))return;
    n++;if(replace)dst[k]=y;
   });
  }
@@ -93,7 +108,8 @@ function merge(local,remote,replace){
 }
 function change(old,id,action,value){
  var s=copy(old),p=s.progress[id]||from({c:0});
- if(action==='star')p.important=!p.important;
+ if(action==='priority'){check(validPriority(value));p.priority=value;p.important=value>0;}
+ else if(action==='star'){p.priority=p.important?0:1;p.important=p.priority>0;}
  else if(action==='memo')p.memo=text(value);
  else if(action==='done'){check(p.everWrong);p.resolved=!p.resolved;}
  else{
@@ -105,13 +121,13 @@ function change(old,id,action,value){
  delete p.legacyV4;s.progress[id]=p;s.current=id;return s;
 }
 function list(items,s,f,q){
- var first=[],rest=[];q=q.trim().toLowerCase();
+ var first=[],rest=[],king=[];q=q.trim().toLowerCase();
  items.forEach(function(x){
   var p=s.progress[x.id]||{},active=p.everWrong&&!p.resolved;
-  if(![true,!p.attempts,p.everWrong,p.important,p.attempts>=2,active||p.important&&!p.resolved][f])return;
+  if(![true,!p.attempts,p.everWrong,p.important,p.attempts>=2,active||p.important&&!p.resolved,priority(p,'important')===2][f])return;
   if(q&&(/^\d+$/.test(q)?x.label.split('번')[0]!==q:[x.label,x.section,p.memo,'p'+x.printedPage].join(' ').toLowerCase().indexOf(q)<0))return;
-  (f===5&&active?first:rest).push(x.id);
- });return first.concat(rest);
+  (f===5?(active?first:priority(p,'important')===2?king:rest):rest).push(x.id);
+ });return first.concat(king,rest);
 }
 function exportPhone(s){
  var a=s.legacyUnmapped,r=copy(a.records);
