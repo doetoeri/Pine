@@ -1,7 +1,7 @@
-name: MATRIX Viewer 1.0 — iOS 6 ARMv7
+name: MATRIX Viewer 1.1 — iOS 6 ARMv7
 on:
   push:
-    branches: [matrix-viewer-ios6-build]
+    branches: [matrix-viewer-ios6-v11-build]
     paths: ['matrix-viewer/**', '.github/workflows/matrix-armv7.yml']
   workflow_dispatch:
 permissions:
@@ -23,7 +23,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/matrix-toolchain" "$RUNNER_TEMP/matrix-sdk"
           curl -fL --retry 5 https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma -o "$RUNNER_TEMP/matrix-toolchain.tar.lzma"
           tar -xf "$RUNNER_TEMP/matrix-toolchain.tar.lzma" -C "$RUNNER_TEMP/matrix-toolchain"
-          curl -fL --retry 5 https://github.com/growtopiajaw/iPhoneOS-SDK/releases/download/v1.0/iPhoneOS6.1.sdk.zip -o "$RUNNER_TEMP/matrix-sdk.zip"
+          curl -fL --retry 5 https://github.com/growtopiajaw/iPhoneOS-SDK/releases/download/v1.1/iPhoneOS6.1.sdk.zip -o "$RUNNER_TEMP/matrix-sdk.zip"
           unzip -q "$RUNNER_TEMP/matrix-sdk.zip" -d "$RUNNER_TEMP/matrix-sdk"
           mkdir -p "$RUNNER_TEMP/matrix-toolchain/ios-arm64e-clang-toolchain/lib/arc"
           curl -fL --retry 5 https://raw.githubusercontent.com/yuehuig/libarclite/master/arc/libarclite_iphoneos.a -o "$RUNNER_TEMP/matrix-toolchain/ios-arm64e-clang-toolchain/lib/arc/libarclite_iphoneos.a"
@@ -74,10 +74,10 @@ jobs:
           LDID="$(find "$RUNNER_TEMP/matrix-toolchain" -type f -name ldid -perm /111 -print -quit)"
           if [[ -n "$LDID" ]]; then
             "$LDID" -S Payload/MatrixViewer.app/MatrixViewer
-            filename=MATRIX-Viewer-1.0-ios6-armv7-adhoc.ipa
+            filename=MATRIX-Viewer-1.1-ios6-armv7-adhoc.ipa
             echo "Ad-hoc signed; Apple provisioning and device installation not verified" > SIGNING.txt
           else
-            filename=MATRIX-Viewer-1.0-ios6-armv7-unsigned.ipa
+            filename=MATRIX-Viewer-1.1-ios6-armv7-unsigned.ipa
             echo "Unsigned; Apple signing or compatible installation environment required" > SIGNING.txt
           fi
           zip -qry "$filename" Payload
